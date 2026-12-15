@@ -357,6 +357,8 @@ def rebuild():
     with open(os.path.join(OUT, 'updated.json'), 'w', encoding='utf-8') as f:
         json.dump(info, f, ensure_ascii=False)
     log(f'重建完成：{info}')
+    import signals  # 每日訊號清單（scripts/signals.py）
+    signals.main()
 
 
 if __name__ == '__main__':

@@ -49,6 +49,17 @@ th.l, td.l { text-align:left; }
 details { font-size:13px; color:var(--muted); } details li { margin:4px 0; }
 .foot { font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; border-top:1px solid var(--line); padding-top:12px; }
 .foot a { color:inherit; }
+/* 每日訊號清單 */
+.sig-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:14px; }
+.sig { border:1px solid var(--line); border-radius:8px; padding:12px; background:var(--panel); min-width:0; display:flex; flex-direction:column; gap:6px; }
+.sig h3 { font-size:15px; margin:0; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.sig .cnt { margin-left:auto; font-size:12px; color:var(--muted); font-weight:400; }
+.tag { font-size:11px; padding:2px 8px; border-radius:999px; font-weight:600; }
+.tag.good { background:rgba(229,72,77,.12); color:var(--up); } .tag.watch { background:rgba(245,165,36,.15); color:#b7791f; } .tag.avoid { background:rgba(48,164,108,.14); color:var(--dn); }
+.sig .d { font-size:12px; color:var(--muted); margin:0; }
+.sig .st { font-size:12px; margin:0; line-height:1.6; } .sig .st b { font-weight:600; }
+.sig .tw { max-height:260px; overflow-y:auto; }
+.warnbox { font-size:12px; color:var(--muted); background:var(--bg); border-radius:8px; padding:8px 10px; margin:0 0 12px; }
 /* 個股詳細 */
 .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:flex-start; justify-content:center; padding:24px 12px; overflow-y:auto; z-index:20; }
 .modal[hidden] { display:none; }
@@ -86,6 +97,18 @@ details { font-size:13px; color:var(--muted); } details li { margin:4px 0; }
       <label>排名依據<select id="f-basis"><option value="張數">張數</option><option value="金額">金額（股數×收盤價）</option></select></label>
       <label>名次<select id="f-band"><option value="1-20">第 1–20 名</option><option value="1-5">第 1–5 名</option><option value="6-10">第 6–10 名</option><option value="11-20">第 11–20 名</option></select></label>
     </div>
+  </section>
+
+
+  <section class="card" id="signals">
+    <h2>每日訊號清單</h2>
+    <div class="bar" style="margin-bottom:8px">
+      <button id="g-prev">← 前一交易日</button><label>日期<input type="date" id="g-day"></label><button id="g-next">後一交易日 →</button>
+      <label>市場<select id="g-mk"><option value="">上市＋上櫃</option><option value="上市">上市</option><option value="上櫃">上櫃</option></select></label>
+    </div>
+    <p class="warnbox">依 2024–2026 三年回測挑出的訊號（2024–2025 找規則、2026 驗證；隔天收盤進場、已扣約 0.47% 交易成本；「多賺」是跟同一天所有上法人榜個股的平均比）。勝率大多只有 45–50%，平均賺錢靠少數大漲股，<b>務必分散持有多檔</b>。僅供研究參考，不構成投資建議。</p>
+    <p class="sub" id="g-desc">—</p>
+    <div class="sig-grid" id="g-list"></div>
   </section>
 
   <div class="tiles">
@@ -192,7 +215,7 @@ try { for (const [k, v] of new URLSearchParams(location.hash.slice(1))) S[k] = v
 const saveHash = () => { const o = {}; for (const k in S) if (S[k] !== undefined && S[k] !== '' && S[k] !== DEF[k]) o[k] = S[k]; try { history.replaceState(null, '', '#' + new URLSearchParams(o)); } catch (e) {} };
 
 // ---------- 資料 ----------
-const D = { market: null, prices: null, pmap: null, stocks: null, years: {}, info: null, days: [], dpos: new Map() };
+const D = { sig: null, sigStats: null, market: null, prices: null, pmap: null, stocks: null, years: {}, info: null, days: [], dpos: new Map() };
 const loadingYears = {};
 const ver = Date.now().toString().slice(0, 7);
 const loadYear = (y) => loadingYears[y] || (loadingYears[y] = d3.csv(`data/top20_${y}.csv?v=${ver}`).then((r) => { D.years[y] = r; }));
@@ -321,6 +344,9 @@ function render() {
   const bp = $('b-perf'); bp.replaceChildren();
   for (const r of P) { const tr = document.createElement('tr'); td(tr, r.期間, 'l'); td(tr, pct(r.s), cls(r.s)); td(tr, pct(r.x), cls(r.x)); td(tr, pct(r.med), cls(r.med)); td(tr, r.w === null ? '' : r.w.toFixed(1) + '%'); td(tr, fN(r.n)); bp.appendChild(tr); }
 
+  // 每日訊號清單
+  drawSignals(day, from, to);
+
   // 籌碼排行
   const MB = membership(all);
   drawStreaks(all, MB, day);
@@ -393,6 +419,52 @@ function drawStreaks(all, MB, day) {
     tr.onclick = () => openStock(o.c); tb.appendChild(tr); });
 }
 
+
+// ---------- 每日訊號清單 ----------
+const TAGS = { good: '經驗證', watch: '觀察中', avoid: '避開' };
+function drawSignals(day, from, to) {
+  const el = $('g-list'); el.replaceChildren();
+  if (!D.sig || !D.sigStats) { el.textContent = '訊號資料載入中…'; return; }
+  $('g-day').value = day; $('g-day').min = D.days[0]; $('g-day').max = D.days[D.days.length - 1]; $('g-mk').value = S.gmk || '';
+  const mkOk = (r) => !S.gmk || r.市場 === S.gmk;
+  const today = D.sig.filter((r) => r.日期 === day && mkOk(r));
+  const inRange = D.sig.filter((r) => r.日期 >= from && r.日期 <= to && mkOk(r));
+  $('g-desc').textContent = `${fdate(parse(day))} 收盤後的訊號（日期跟著下方籌碼排行一起切換）；「區間實際成績」統計 ${fdate(parse(from))}–${fdate(parse(to))} 出現過的訊號。點個股看詳細資訊。`;
+  const i = D.dpos.get(day);
+  for (const id of D.sigStats.order) {
+    const st = D.sigStats.signals[id]; const list = today.filter((r) => r.訊號 === id);
+    const card = document.createElement('div'); card.className = 'sig';
+    const h = document.createElement('h3'); const tg = document.createElement('span'); tg.className = 'tag ' + st.kind; tg.textContent = TAGS[st.kind];
+    const cnt = document.createElement('span'); cnt.className = 'cnt'; cnt.textContent = `今日 ${list.length} 檔`; h.append(tg, document.createTextNode(st.name), cnt);
+    const d = document.createElement('p'); d.className = 'd'; d.textContent = st.desc + `　建議觀察期：${st.hold}。`;
+    const line = (lab, o) => { const p = document.createElement('p'); p.className = 'st'; p.append(document.createTextNode(lab));
+      const add = (t, c) => { const b = document.createElement('b'); b.textContent = t; if (c) b.className = c; p.appendChild(b); };
+      if (!o) { add('—'); return p; } add(pct(o.exc), cls(o.exc)); p.append(document.createTextNode(`（勝率 ${o.win}%、${fN(o.n)} 次）`)); return p; };
+    const tr20 = st.train['20'], te20 = st.test['20'];
+    const bt = document.createElement('p'); bt.className = 'st';
+    bt.append(document.createTextNode('回測 持有 20 日比對照組多賺：2024–25 '));
+    const b1 = document.createElement('b'); b1.textContent = pct(tr20 && tr20.exc); b1.className = cls(tr20 && tr20.exc);
+    const b2 = document.createElement('b'); b2.textContent = pct(te20 && te20.exc); b2.className = cls(te20 && te20.exc);
+    bt.append(b1, document.createTextNode('、2026 '), b2, document.createTextNode(`（勝率 ${tr20 ? tr20.win : '—'}% / ${te20 ? te20.win : '—'}%）`));
+    if (id === 'f34') { const t5a = st.train['5'], t5b = st.test['5']; bt.append(document.createTextNode(`；持有 5 日：${pct(t5a.exc)}、${pct(t5b.exc)}`)); }
+    const rr = inRange.filter((r) => r.訊號 === id).map((r) => num(r['T20超額%'])).filter((v) => v !== null);
+    const live = rr.length ? { exc: d3.mean(rr), win: ((rr.filter((v) => v > 0).length / rr.length) * 100).toFixed(1), n: rr.length } : null;
+    card.append(h, d, bt, line('所選區間實際成績（20 日比對照組）：', live));
+    const wrap = document.createElement('div'); wrap.className = 'tw'; const tb = document.createElement('table'); tb.className = 'click';
+    tb.innerHTML = '<thead><tr><th class="l">代號</th><th class="l">名稱</th><th class="l">市場</th><th>外資(張)</th><th>投信(張)</th><th>外資連續</th><th>收盤</th><th>之後5日</th><th>之後20日</th></tr></thead>';
+    const body = document.createElement('tbody');
+    if (!list.length) msgRow(body, 9, '今天沒有符合的個股。');
+    list.sort((a, b) => Math.abs(num(b.外資張數) || 0) - Math.abs(num(a.外資張數) || 0));
+    for (const r of list) { const tr = document.createElement('tr'); td(tr, r.代號, 'l'); td(tr, r.名稱, 'l'); td(tr, r.市場, 'l');
+      const f = num(r.外資張數), t = num(r.投信張數); td(tr, f === null ? '' : fN(f), cls(f)); td(tr, t === null ? '' : fN(t), cls(t));
+      const fb = +r.外資連買, fs = +r.外資連賣; td(tr, fb ? `連買 ${fb}` : fs ? `連賣 ${fs}` : '', fb ? 'up' : fs ? 'dn' : '');
+      const c0 = i !== undefined ? closeAt(i, r.代號) : null; td(tr, c0 === null ? '' : f2(c0));
+      const a = num(r['T5報酬%']), b = num(r['T20報酬%']); td(tr, pct(a), cls(a)); td(tr, pct(b), cls(b));
+      tr.onclick = () => openStock(r.代號); body.appendChild(tr); }
+    tb.appendChild(body); wrap.appendChild(tb); card.appendChild(wrap); el.appendChild(card);
+  }
+}
+
 // ---------- 個股詳細 ----------
 function openStock(c) { S.stock = c; saveHash(); $('modal').hidden = false; document.body.style.overflow = 'hidden'; render(); }
 function closeStock() { delete S.stock; saveHash(); $('modal').hidden = true; document.body.style.overflow = ''; }
@@ -443,6 +515,9 @@ for (const id of ['from', 'to']) $(id).addEventListener('change', (e) => { const
 for (const [id, k] of [['f-mk', 'mk'], ['f-inst', 'inst'], ['f-side', 'side'], ['f-basis', 'basis'], ['f-band', 'band']]) $(id).addEventListener('change', (e) => { S[k] = e.target.value; update(); });
 document.querySelectorAll('#stabs .chip').forEach((b) => b.addEventListener('click', () => { S.st = b.dataset.t; update(); }));
 const step = (d) => { const [, to] = rangeDates(); const cur = S.day || to; let i = D.dpos.get(cur); if (i === undefined) i = D.days.length - 1; i = Math.max(0, Math.min(D.days.length - 1, i + d)); S.day = D.days[i]; update(); };
+$('g-prev').addEventListener('click', () => step(-1)); $('g-next').addEventListener('click', () => step(1));
+$('g-day').addEventListener('change', (e) => { const el = e.target; if (!el.value || !el.validity.valid) return; S.day = D.days.find((d) => d >= el.value) || D.days[D.days.length - 1]; update(); });
+$('g-mk').addEventListener('change', (e) => { S.gmk = e.target.value || undefined; if (!S.gmk) delete S.gmk; update(); });
 $('s-prev').addEventListener('click', () => step(-1)); $('s-next').addEventListener('click', () => step(1));
 $('s-day').addEventListener('change', (e) => { const el = e.target; if (!el.value || !el.validity.valid) return; S.day = D.days.find((d) => d >= el.value) || D.days[D.days.length - 1]; update(); });
 $('m-close').addEventListener('click', closeStock);
@@ -457,6 +532,8 @@ Promise.all([d3.json(`data/updated.json?v=${ver}`), d3.csv(`data/market.csv?v=${
     const pm = new Map(prices.map((r) => [r.日期, r])); D.prices = D.days.map((d) => pm.get(d) || null);
     $('upd').textContent = fdate(parse(info.last_date));
     update();
+    Promise.all([d3.csv(`data/signals.csv?v=${ver}`), d3.json(`data/signal_stats.json?v=${ver}`)]).then(([sg, ss]) => { D.sig = sg; D.sigStats = ss; render(); })
+      .catch((e) => { console.error(e); $('g-list').textContent = '訊號資料載入失敗'; });
   })
   .catch((e) => { console.error(e); $('upd').textContent = '資料載入失敗，請重新整理'; });
 })();
