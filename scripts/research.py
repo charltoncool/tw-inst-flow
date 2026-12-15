@@ -76,8 +76,25 @@ class Panel:
         ret[k] = r
         exc[k] = r - m
         ew = np.full(len(ev), np.nan)
-        ew[k] = r - self.ew(H)[e[k]]
+        ew[k] = r - self.ctrl(H)[i[k]]
         return ret, exc, ew
+
+    def ctrl(self, H):
+        """對照組：同一天所有出現在任何法人買超／賣超榜的個股，平均報酬（同樣 D+1 進場、扣成本）。"""
+        key = ('ctrl', H)
+        if key not in self.ew_cache:
+            ev = self.rk[['i', '代號', '市場']].drop_duplicates(['i', '代號'])
+            i = ev['i'].values
+            j = ev['代號'].map(lambda c: self.col.get(c, -1)).values
+            e, x = i + 1, i + 1 + H
+            ok = (x < self.n) & (j >= 0)
+            r = np.full(len(ev), np.nan)
+            r[ok] = self.A[x[ok], j[ok]] / self.A[e[ok], j[ok]] - 1 - COST
+            s = pd.Series(r).groupby(i).mean()
+            out = np.full(self.n, np.nan)
+            out[s.index.values] = s.values
+            self.ew_cache[key] = out
+        return self.ew_cache[key]
 
     def ew(self, H):
         if H not in self.ew_cache:
@@ -122,8 +139,8 @@ def stats(P, ev, label, split=None):
             daily = dd.groupby('i')['ew'].mean().reindex(range(dd['i'].min(), dd['i'].max() + 1))
             rows.append({'訊號': label, '期間': name, '持有天數': H, '樣本數': len(dd), '訊號天數': int(daily.notna().sum()),
                          '平均報酬%': dd['ret'].mean() * 100, '平均超額(大盤)%': dd['exc'].mean() * 100,
-                         '平均超額(等權)%': dd['ew'].mean() * 100, '超額(等權)中位數%': dd['ew'].median() * 100,
-                         '勝率(等權超額>0)%': (dd['ew'] > 0).mean() * 100, '勝率(報酬>0)%': (dd['ret'] > 0).mean() * 100,
+                         '平均超額(對照)%': dd['ew'].mean() * 100, '超額(對照)中位數%': dd['ew'].median() * 100,
+                         '勝率(贏對照)%': (dd['ew'] > 0).mean() * 100, '勝率(報酬>0)%': (dd['ret'] > 0).mean() * 100,
                          't值(NW)': nw_t(daily, H)})
     return rows
 
@@ -206,5 +223,5 @@ if __name__ == '__main__':
     df = run(split)
     pd.set_option('display.width', 250, 'display.max_rows', 500)
     df.to_csv(os.path.join(ROOT, 'research_result.csv'), index=False, encoding='utf-8-sig')
-    show = df[df['持有天數'].isin([5, 20])][['訊號','期間','持有天數','樣本數','平均報酬%','平均超額(大盤)%','平均超額(等權)%','超額(等權)中位數%','勝率(等權超額>0)%','t值(NW)']].round(2)
+    show = df[df['持有天數'].isin([5, 20])][['訊號','期間','持有天數','樣本數','平均報酬%','平均超額(大盤)%','平均超額(對照)%','超額(對照)中位數%','勝率(贏對照)%','t值(NW)']].round(2)
     print(show.to_string(index=False))
