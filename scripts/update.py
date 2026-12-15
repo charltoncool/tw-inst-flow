@@ -321,7 +321,13 @@ def rebuild():
         out[f'T{n}個股%'] = np.round(s * 100, 2)
         out[f'T{n}超額%'] = np.round(x * 100, 2)
     out = out.sort_values(['日期', '市場', '法人', '方向', '張數排名', '金額排名'], na_position='last')
-    out.to_csv(os.path.join(OUT, 'top20.csv'), index=False)
+    # 依年份拆檔，網頁只載入需要的年份（手機比較快）
+    years = sorted(out['日期'].str[:4].unique())
+    for y in years:
+        out[out['日期'].str.startswith(y)].to_csv(os.path.join(OUT, f'top20_{y}.csv'), index=False)
+    old = os.path.join(OUT, 'top20.csv')
+    if os.path.exists(old):
+        os.remove(old)
 
     E8 = 1e8
     m = pd.DataFrame({'日期': pd.to_datetime(mkt['日期'], format='%Y%m%d').dt.strftime('%Y-%m-%d')})
@@ -347,7 +353,7 @@ def rebuild():
     w.to_csv(os.path.join(OUT, 'prices.csv'))
     last[['代號', '名稱', '市場']].sort_values(['市場', '代號'], ascending=[False, True]).to_csv(os.path.join(OUT, 'stocks.csv'), index=False)
 
-    info = {'last_date': m['日期'].iloc[-1], 'updated_at': dt.datetime.now(TZ).isoformat(timespec='seconds'), 'days': len(days), 'rows': len(out)}
+    info = {'years': years, 'first_date': m['日期'].iloc[0], 'last_date': m['日期'].iloc[-1], 'updated_at': dt.datetime.now(TZ).isoformat(timespec='seconds'), 'days': len(days), 'rows': len(out)}
     with open(os.path.join(OUT, 'updated.json'), 'w', encoding='utf-8') as f:
         json.dump(info, f, ensure_ascii=False)
     log(f'重建完成：{info}')
@@ -365,5 +371,5 @@ if __name__ == '__main__':
     if '--rebuild-only' not in sys.argv:
         n = fetch_missing()
         log(f'本次新增 {n} 個交易日')
-    if n or '--rebuild-only' in sys.argv or not os.path.exists(os.path.join(OUT, 'top20.csv')):
+    if n or '--rebuild-only' in sys.argv or not os.path.exists(os.path.join(OUT, 'updated.json')):
         rebuild()
