@@ -356,10 +356,11 @@ def rebuild():
 if __name__ == '__main__':
     n = 0
     if '--backfill' in sys.argv:
-        a = sys.argv[sys.argv.index('--backfill') + 1:]
+        a = [x for x in sys.argv[sys.argv.index('--backfill') + 1:] if not x.startswith('--')]
         n = backfill(a[0], a[1], a[2] if len(a) > 2 else None)
         log(f'補資料新增 {n} 個交易日')
-        rebuild()
+        if '--no-rebuild' not in sys.argv:
+            rebuild()
         sys.exit(0)
     if '--rebuild-only' not in sys.argv:
         n = fetch_missing()

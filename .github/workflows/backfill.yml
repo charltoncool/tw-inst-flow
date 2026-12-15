@@ -29,15 +29,34 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install pandas numpy requests
-      - name: 補抓歷史資料
-        run: python scripts/update.py --backfill ${{ inputs.start }} ${{ inputs.end }}
-      - name: 補今年初 1 個月的全部收盤價（讓去年底上榜的個股也算得到 20 日報酬）
-        if: always()
-        run: python scripts/update.py --backfill 20260101 20260213 20260213
-      - name: 存回 repository
-        if: always()
+      - name: 逐月補抓，每補完一個月就存回 repository
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python - <<'PY' > months.txt
+          import datetime as dt
+          s = dt.date(int('${{ inputs.start }}'[:4]), int('${{ inputs.start }}'[4:6]), 1)
+          e = dt.datetime.strptime('${{ inputs.end }}', '%Y%m%d').date()
+          while s <= e:
+              n = (s.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+              print(s.strftime('%Y%m%d'), min(n - dt.timedelta(days=1), e).strftime('%Y%m%d'))
+              s = n
+          PY
+          # 先補最近的月份，研究最需要的資料先到
+          tac months.txt | while read a b; do
+            echo "=== 補抓 $a–$b ==="
+            python -u scripts/update.py --backfill $a $b --no-rebuild
+            git add data
+            if ! git diff --cached --quiet; then
+              git commit -q -m "補抓歷史資料 $a–$b"
+              git pull -q --rebase origin main && git push -q
+            fi
+          done
+      - name: 補今年初 1 個月的全部收盤價，並重算網頁資料
+        run: |
+          python -u scripts/update.py --backfill 20260101 20260213 20260213
           git add data
-          if git diff --cached --quiet; then echo "沒有新資料"; else git commit -m "補抓歷史資料 ${{ inputs.start }}–${{ inputs.end }}" && git push; fi
+          if ! git diff --cached --quiet; then
+            git commit -q -m "補今年初收盤價並重算"
+            git pull -q --rebase origin main && git push -q
+          fi
