@@ -164,7 +164,6 @@ def fetch_missing(back_days=14):
     px = pd.read_csv(F_PX, dtype={'date': str, 'code': str})
     done = set(top['日期'])
     hol = set(open(F_HOL, encoding='utf-8').read().split()) if os.path.exists(F_HOL) else set()
-    tracked = set(top['代號'])
     now = dt.datetime.now(TZ)
     added = 0
     for i in range(back_days, -1, -1):
@@ -190,9 +189,7 @@ def fetch_missing(back_days=14):
             if tp is None:
                 raise RuntimeError('櫃買中心尚無這天的資料，下次執行會再補抓')
             new_top = pd.DataFrame(tw[0] + tp[0], columns=TOP_COLS)
-            tracked |= set(new_top['代號'])
             new_px = pd.DataFrame(tw[1] + tp[1], columns=['date', 'market', 'code', 'close', 'chg'])
-            new_px = new_px[new_px['code'].isin(tracked)]
             top = pd.concat([top, new_top.astype(object).where(new_top.notna(), '').astype(str)], ignore_index=True)
             px = pd.concat([px, new_px], ignore_index=True)
             mkt = pd.concat([mkt, pd.DataFrame([[ds] + tw[2] + tp[2]], columns=MKT_COLS)], ignore_index=True)
@@ -202,9 +199,73 @@ def fetch_missing(back_days=14):
         except Exception as e:  # noqa: BLE001
             log(f'{ds} 失敗：{e}')
     if added:
-        top.to_csv(F_TOP, index=False, encoding='utf-8-sig')
-        mkt.sort_values('日期').to_csv(F_MKT, index=False, encoding='utf-8-sig')
-        px.sort_values(['date', 'market', 'code']).to_csv(F_PX, index=False)
+        save_raw(top, mkt, px)
+    return added
+
+
+def save_raw(top, mkt, px):
+    top.sort_values('日期', kind='stable').to_csv(F_TOP, index=False, encoding='utf-8-sig')
+    mkt.drop_duplicates('日期', keep='last').sort_values('日期').to_csv(F_MKT, index=False, encoding='utf-8-sig')
+    px.drop_duplicates(['date', 'code'], keep='last').sort_values(['date', 'market', 'code']).to_csv(F_PX, index=False)
+
+
+def backfill(start, end, prices_only_until=None):
+    """補抓 start～end（YYYYMMDD）的完整資料；prices_only_until 之前已有的日子只補收盤價。"""
+    top = pd.read_csv(F_TOP, dtype=str, keep_default_na=False)
+    mkt = pd.read_csv(F_MKT, dtype={'日期': str})
+    px = pd.read_csv(F_PX, dtype={'date': str, 'code': str})
+    done = set(top['日期'])
+    hol = set(open(F_HOL, encoding='utf-8').read().split()) if os.path.exists(F_HOL) else set()
+    d = dt.datetime.strptime(start, '%Y%m%d').date()
+    d_end = dt.datetime.strptime(end, '%Y%m%d').date()
+    added = since_save = fails = 0
+    while d <= d_end:
+        ds = d.strftime('%Y%m%d')
+        d += dt.timedelta(days=1)
+        if dt.datetime.strptime(ds, '%Y%m%d').weekday() >= 5 or ds in hol:
+            continue
+        if ds in done:
+            if prices_only_until and ds <= prices_only_until:
+                try:
+                    tw = twse(dt.datetime.strptime(ds, '%Y%m%d').date())
+                    tp = tpex(dt.datetime.strptime(ds, '%Y%m%d').date())
+                    if tw and tp:
+                        px = pd.concat([px, pd.DataFrame(tw[1] + tp[1], columns=['date', 'market', 'code', 'close', 'chg'])], ignore_index=True)
+                        log(f'{ds} 補收盤價完成')
+                        since_save += 1
+                except Exception as e:  # noqa: BLE001
+                    log(f'{ds} 補收盤價失敗：{e}')
+            continue
+        try:
+            day = dt.datetime.strptime(ds, '%Y%m%d').date()
+            tw = twse(day)
+            if tw is None:
+                with open(F_HOL, 'a', encoding='utf-8') as f:
+                    f.write(ds + '\n')
+                log(f'{ds} 休市')
+                continue
+            tp = tpex(day)
+            if tp is None:
+                raise RuntimeError('櫃買中心沒有這天的資料')
+            new_top = pd.DataFrame(tw[0] + tp[0], columns=TOP_COLS)
+            top = pd.concat([top, new_top.astype(object).where(new_top.notna(), '').astype(str)], ignore_index=True)
+            px = pd.concat([px, pd.DataFrame(tw[1] + tp[1], columns=['date', 'market', 'code', 'close', 'chg'])], ignore_index=True)
+            mkt = pd.concat([mkt, pd.DataFrame([[ds] + tw[2] + tp[2]], columns=MKT_COLS)], ignore_index=True)
+            done.add(ds)
+            added += 1
+            since_save += 1
+            fails = 0
+            log(f'{ds} 完成：前 20 名 {len(new_top)} 筆')
+        except Exception as e:  # noqa: BLE001
+            fails += 1
+            log(f'{ds} 失敗：{e}')
+            if fails >= 8:
+                log('連續失敗太多次，先停止（可能被暫時封鎖），已抓到的資料會保存')
+                break
+        if since_save >= 20:
+            save_raw(top, mkt, px)
+            since_save = 0
+    save_raw(top, mkt, px)
     return added
 
 
@@ -294,6 +355,12 @@ def rebuild():
 
 if __name__ == '__main__':
     n = 0
+    if '--backfill' in sys.argv:
+        a = sys.argv[sys.argv.index('--backfill') + 1:]
+        n = backfill(a[0], a[1], a[2] if len(a) > 2 else None)
+        log(f'補資料新增 {n} 個交易日')
+        rebuild()
+        sys.exit(0)
     if '--rebuild-only' not in sys.argv:
         n = fetch_missing()
         log(f'本次新增 {n} 個交易日')
