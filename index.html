@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台股外資／投信 買賣超前 20 名追蹤</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+:root { --color-fg:#1f2328; --color-fg-muted:#59636e; --color-bg:#f5f6f8; --color-panel:#ffffff; --color-border-line:#e2e5e9;
+  --font-anthropic-sans: system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+  --font-anthropic-serif: Georgia, "Noto Serif TC", "PMingLiU", serif;
+  --cds-font-size-caption:12px; --cds-font-size-body:14px; --cds-font-size-heading:17px; --cds-font-size-title:26px; --cds-font-weight-medium:600;
+  --cds-gap-xs:4px; --cds-gap-sm:8px; --cds-gap-md:12px; --cds-gap-lg:20px; --cds-pad-md:12px; --cds-pad-lg:16px; --cds-radius:8px;
+  --cds-text-secondary:#59636e; --cds-chart-axis:#c9ced4; --cds-chart-grid:#eef0f2; --cds-chart-reference:#9aa3ad;
+  --cds-surface-popover:#ffffff; --cds-border:#d5d9de; --cds-shadow-popover:0 4px 14px rgba(0,0,0,.12); }
+@media (prefers-color-scheme: dark) { :root { --color-fg:#e6e8eb; --color-fg-muted:#9ba3ad; --color-bg:#15171a; --color-panel:#1e2126; --color-border-line:#30343a;
+  --cds-text-secondary:#9ba3ad; --cds-chart-axis:#454b53; --cds-chart-grid:#2a2e34; --cds-chart-reference:#6b737c; --cds-surface-popover:#262a30; --cds-border:#3a3f46; } }
+html, body { margin:0; background:var(--color-bg); color:var(--color-fg); font-family:var(--font-anthropic-sans); font-size:14px; }
+#dash-root { max-width:1200px; margin:0 auto; padding:20px 16px 40px; }
+.dash-select { font:inherit; font-size:13px; padding:5px 8px; border:1px solid var(--color-border-line); border-radius:var(--cds-radius); background-color:var(--color-panel); color:var(--color-fg); }
+.dash-skeleton { opacity:.35; }
+.tw-upd { margin:4px 0 0 !important; }
+.tw-foot { margin-top:8px; font-size:12px; color:var(--color-fg-muted); }
+.tw-foot a { color:inherit; }
+</style>
+<script>
+// 輕量資料層：讀 data/*.csv，提供篩選狀態與計算，網址 # 會記住目前的篩選
+window.dash = (() => {
+  const files = { top20: 'data/top20.csv', market: 'data/market.csv', prices: 'data/prices.csv', stocks: 'data/stocks.csv' };
+  const store = {}, calcs = {}, draws = {}, ons = [];
+  let status = 'loading', cache = {}, P = {};
+  try { const h = new URLSearchParams(location.hash.slice(1)); for (const [k, v] of h) P[k] = v; } catch (e) {}
+  const writeHash = () => { try { history.replaceState(null, '', '#' + new URLSearchParams(P).toString()); } catch (e) {} };
+  const api = {
+    colors: ['#3b6fd8', '#e0943a', '#2a9d8f', '#9b5de5'],
+    data(id) {
+      if (calcs[id]) {
+        if (status !== 'ok') return { status, data: null };
+        if (!(id in cache)) { const c = calcs[id]; try { cache[id] = c.fn(...c.inputs.map((i) => api.data(i).data)); } catch (e) { console.error(id, e); cache[id] = undefined; } }
+        return cache[id] === undefined ? { status: 'error', data: null } : { status: 'ok', data: cache[id] };
+      }
+      return { status, data: status === 'ok' ? store[id] || [] : [] };
+    },
+    calc(id, o) { calcs[id] = o; }, loader() {}, refresh() {}, setLink() {},
+    draw(name, fn) { draws[name] = fn; },
+    onData(fn) { ons.push(fn); },
+    params() { return { ...P }; },
+    setParams(o) { for (const k in o) { if (o[k] === null || o[k] === undefined || o[k] === '') delete P[k]; else P[k] = String(o[k]); } writeHash(); render(); },
+    resetParams() { P = {}; writeHash(); render(); },
+  };
+  function render() {
+    cache = {};
+    for (const f of ons) { try { f(); } catch (e) { console.error(e); } }
+    for (const [n, fn] of Object.entries(draws)) document.querySelectorAll(`[data-draw="${n}"]`).forEach((el) => { try { fn(el); } catch (e) { console.error(n, e); } });
+  }
+  api._start = () => {
+    render();
+    Promise.all(Object.entries(files).map(([k, u]) => d3.csv(u + '?v=' + Date.now().toString().slice(0, 7)).then((r) => { store[k] = r; })))
+      .then(() => { status = 'ok'; render(); })
+      .catch((e) => { console.error(e); status = 'error'; render(); });
+    let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(render, 150); });
+  };
+  return api;
+})();
+</script>
+</head>
+<body>
+<div id="dash-root">
+<style>
+.tw { font-family: var(--font-anthropic-sans); color: var(--color-fg); display: flex; flex-direction: column; gap: var(--cds-gap-lg); }
+.tw h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; }
+.tw h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0 0 var(--cds-gap-sm); }
+.tw-lede { margin: var(--cds-gap-xs) 0 0; color: var(--color-fg-muted); }
+.tw-lede b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+.tw-filters { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm) var(--cds-gap-md); align-items: end; }
+.tw-filters label { display: flex; flex-direction: column; gap: 4px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.tw-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--cds-gap-md); }
+.tw-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
+.tw-tile .tw-k { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.tw-tile .tw-v { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; margin-top: 4px; }
+.tw-tile .tw-s { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: 2px; }
+.tw-sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0 0 var(--cds-gap-sm); }
+.tw-chart { position: relative; min-height: 260px; }
+.tw-chart.tw-tall { min-height: 360px; }
+.tw-chart svg { display: block; width: 100%; }
+.tw-chart text { font-size: 11px; fill: var(--cds-text-secondary); }
+.tw-chart .domain, .tw-chart .tick line { stroke: var(--cds-chart-axis); }
+.tw-chart .tw-grid line { stroke: var(--cds-chart-grid); }
+.tw-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 6px 8px; font-size: 12px; line-height: 1.45; white-space: nowrap; z-index: 2; }
+.tw-tip .tw-tk { color: var(--cds-text-secondary); }
+.tw-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-bottom: var(--cds-gap-xs); }
+.tw-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.tw-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--cds-gap-lg); }
+.tw-tablewrap { overflow-x: auto; }
+.tw-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tw-table th { text-align: right; font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); padding: 6px 8px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+.tw-table td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+.tw-table th.tw-l, .tw-table td.tw-l { text-align: left; }
+.tw-click tbody tr { cursor: pointer; }
+.tw-click tbody tr:hover td { background: var(--color-bg); }
+.tw-click tbody tr.tw-on td { background: var(--color-bg); font-weight: var(--cds-font-weight-medium); }
+.tw-up { color: #e5484d; }
+.tw-dn { color: #30a46c; }
+.tw-row { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: end; margin-bottom: var(--cds-gap-sm); }
+.tw-row label { display: flex; flex-direction: column; gap: 4px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.tw-btn { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: var(--cds-radius); border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); cursor: pointer; }
+.tw-input { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: var(--cds-radius); border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); width: 9em; }
+.tw-msg { color: var(--color-fg-muted); font-size: 13px; padding: var(--cds-pad-md) 0; }
+.tw details { font-size: 13px; color: var(--color-fg-muted); }
+.tw details li { margin: 4px 0; }
+</style>
+
+<div class="tw" lang="zh-TW">
+  <header id="top">
+    <h1>台股外資／投信 買賣超前 20 名追蹤</h1>
+    <p class="tw-sub tw-upd">資料更新至 <b data-draw="upd">—</b>，每個交易日晚上自動更新。</p>
+    <p class="tw-lede" id="lede"><span data-draw="grp" class="dash-skeleton">—</span>上榜後 20 個交易日，平均超額報酬 <b data-draw="t20x" data-source="perf" data-field="平均超額報酬" data-where="期間=20日" class="dash-skeleton">—</b>，勝率 <b data-draw="t20w" data-source="perf" data-field="勝率" data-where="期間=20日" class="dash-skeleton">—</b>（超額報酬為正的比例）。</p>
+  </header>
+
+  <div class="tw-filters" id="filters">
+    <label>市場<select class="dash-select" id="f-mk" aria-label="市場"><option value="上市">上市</option><option value="上櫃">上櫃</option></select></label>
+    <label>法人<select class="dash-select" id="f-inst" aria-label="法人"><option value="外資">外資</option><option value="投信">投信</option></select></label>
+    <label>方向<select class="dash-select" id="f-side" aria-label="方向"><option value="買超">買超</option><option value="賣超">賣超</option></select></label>
+    <label>排名依據<select class="dash-select" id="f-basis" aria-label="排名依據"><option value="張數">張數</option><option value="金額">金額（股數×收盤價）</option></select></label>
+    <label>名次<select class="dash-select" id="f-band" aria-label="名次"><option value="1-20">第 1–20 名</option><option value="1-5">第 1–5 名</option><option value="6-10">第 6–10 名</option><option value="11-20">第 11–20 名</option></select></label>
+  </div>
+
+  <div class="tw-tiles" id="tiles">
+    <div class="tw-card tw-tile" id="tile-index" data-embeddable>
+      <div class="tw-k">期間大盤漲跌（<span data-draw="idxname">—</span>）</div>
+      <div class="tw-v" data-draw="idxchg" data-source="mktsum" data-field="期間漲跌" data-row="0">—</div>
+      <div class="tw-s"><span data-draw="range">—</span></div>
+    </div>
+    <div class="tw-card tw-tile" id="tile-flow" data-embeddable>
+      <div class="tw-k">法人全年累計買賣超（億元）</div>
+      <div class="tw-v" data-draw="flowsum" data-source="mktsum" data-field="法人累計億" data-row="0">—</div>
+      <div class="tw-s">與當日大盤漲跌相關係數 <span data-draw="corr0" data-source="mktsum" data-field="相關當日" data-row="0">—</span></div>
+    </div>
+    <div class="tw-card tw-tile" id="tile-t5" data-embeddable>
+      <div class="tw-k">上榜後 5 日平均超額報酬</div>
+      <div class="tw-v" data-draw="t5x" data-source="perf" data-field="平均超額報酬" data-where="期間=5日">—</div>
+      <div class="tw-s">勝率 <span data-draw="t5w" data-source="perf" data-field="勝率" data-where="期間=5日">—</span></div>
+    </div>
+    <div class="tw-card tw-tile" id="tile-t20" data-embeddable>
+      <div class="tw-k">上榜後 20 日平均超額報酬</div>
+      <div class="tw-v" data-draw="t20x2" data-source="perf" data-field="平均超額報酬" data-where="期間=20日">—</div>
+      <div class="tw-s">樣本 <span data-draw="t20n" data-source="perf" data-field="樣本數" data-where="期間=20日">—</span> 筆</div>
+    </div>
+  </div>
+
+  <section class="tw-card" id="market" data-embeddable>
+    <h2>大盤走勢與法人每日買賣超</h2>
+    <p class="tw-sub">上半部為指數收盤，下半部為所選法人在所選市場的整體買賣超金額（億元，紅＝買超、綠＝賣超）。</p>
+    <div class="tw-chart tw-tall dash-skeleton" data-draw="mktchart" data-source="market"></div>
+  </section>
+
+  <section class="tw-card" id="perf-card" data-embeddable>
+    <h2>上榜後表現：個股報酬 vs 超額報酬</h2>
+    <p class="tw-sub">以上榜日收盤為起點的還原報酬，超額報酬＝個股報酬 − 同期大盤（上市比加權指數、上櫃比櫃買指數）。</p>
+    <div class="tw-legend" data-source="perf"><span><i data-draw="sw0"></i>平均個股報酬</span><span><i data-draw="sw1"></i>平均超額報酬</span></div>
+    <div class="tw-chart dash-skeleton" data-draw="perfchart" data-source="perf"></div>
+    <div class="tw-tablewrap">
+      <table class="tw-table" data-source="perf" data-row-key="期間" id="perf-table">
+        <thead><tr><th class="tw-l" data-field="期間">持有期間</th><th data-field="平均個股報酬">平均個股報酬</th><th data-field="平均超額報酬">平均超額報酬</th><th data-field="中位數超額報酬">超額報酬中位數</th><th data-field="勝率">勝率</th><th data-field="樣本數">樣本數</th></tr></thead>
+        <tbody data-draw="perfrows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="tw-two">
+    <section class="tw-card" id="leaders-card" data-embeddable>
+      <h2>最常上榜個股</h2>
+      <p class="tw-sub">依目前篩選條件的上榜天數排序，點一列可在右側看走勢。</p>
+      <div class="tw-tablewrap">
+        <table class="tw-table tw-click" data-source="leaders" data-row-key="代號" id="leaders-table">
+          <thead><tr><th class="tw-l" data-field="代號">代號</th><th class="tw-l" data-field="名稱">名稱</th><th data-field="上榜天數">上榜天數</th><th data-field="累計張數">累計張數</th><th data-field="平均5日超額">5日超額</th><th data-field="平均20日超額">20日超額</th></tr></thead>
+          <tbody data-draw="leaderrows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="tw-card" id="stock-card" data-embeddable>
+      <h2>個股走勢與上榜日</h2>
+      <div class="tw-row">
+        <label>個股<select class="dash-select" data-draw="stocksel" data-source="leaders" aria-label="個股"></select></label>
+        <label>或輸入代號<input class="tw-input" id="stock-input" inputmode="numeric" placeholder="例如 2330" aria-label="輸入股票代號"></label>
+        <button class="tw-btn" id="stock-go" type="button">查詢</button>
+      </div>
+      <p class="tw-sub"><span data-draw="stockname">—</span>　點的顏色：紅＝當天上買超榜、綠＝上賣超榜、橘＝同時有買有賣（不分市場與法人）。</p>
+      <div class="tw-chart dash-skeleton" data-draw="stockchart" data-source="stockpx"></div>
+    </section>
+  </div>
+
+  <section class="tw-card" id="daily" data-embeddable>
+    <h2>每日排行</h2>
+    <div class="tw-row">
+      <button class="tw-btn" id="day-prev" type="button">← 前一交易日</button>
+      <label>日期<input class="tw-input" type="date" data-draw="daypick" data-source="market" aria-label="日期"></label>
+      <button class="tw-btn" id="day-next" type="button">後一交易日 →</button>
+    </div>
+    <p class="tw-sub"><span data-draw="daytitle">—</span>　空白代表距今還不足那麼多交易日。</p>
+    <div class="tw-tablewrap">
+      <table class="tw-table" data-source="daylist" data-row-key="代號" id="day-table">
+        <thead><tr><th data-field="名次">名次</th><th class="tw-l" data-field="代號">代號</th><th class="tw-l" data-field="名稱">名稱</th><th data-field="買賣超張數">買賣超張數</th><th data-field="估算金額億">估算金額(億)</th><th data-field="收盤價">收盤價</th><th data-field="當日漲跌%">當日漲跌</th><th data-field="T1個股%">1日</th><th data-field="T5個股%">5日</th><th data-field="T5超額%">5日超額</th><th data-field="T20個股%">20日</th><th data-field="T20超額%">20日超額</th></tr></thead>
+        <tbody data-draw="dayrows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <details id="notes">
+    <summary>資料定義與注意事項</summary>
+    <ul>
+      <li>資料來源：臺灣證券交易所、證券櫃檯買賣中心公開資料，2026/1/2 起；只排名 4 碼個股，已排除 ETF、債券 ETF、ETN、DR。</li>
+      <li>外資＝外陸資＋外資自營商。張數排名依買賣超股數；金額排名依買賣超股數×當日收盤價估算。</li>
+      <li>個股報酬用每日「漲跌÷參考價」連乘，除權息不會被當成下跌；大盤為價格指數，未含息。</li>
+      <li>以上榜日收盤價為起點是理想化假設，實際最快隔天才買得到，也未扣手續費與交易稅。僅供研究，不構成投資建議。</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+window.TW = (() => {
+  const DEF = { mk: '上市', inst: '外資', side: '買超', basis: '張數', band: '1-20', stock: '', day: '' };
+  const P = () => { const p = dash.params() || {}; const o = { ...DEF }; for (const k in DEF) if (p[k] != null && p[k] !== '') o[k] = p[k]; return o; };
+  const num = (v) => (v === null || v === undefined || v === '' ? null : +v);
+  const band = (b) => b.split('-').map(Number);
+  const sel = (rows, p) => {
+    const [lo, hi] = band(p.band); const rk = p.basis === '張數' ? '張數排名' : '金額排名';
+    return rows.filter((r) => r.市場 === p.mk && r.法人 === p.inst && r.方向 === p.side && r[rk] !== null && r[rk] !== '' && +r[rk] >= lo && +r[rk] <= hi);
+  };
+  const pct = (v, d = 2) => (v === null || v === undefined || isNaN(v) ? '' : (v > 0 ? '+' : '') + v.toFixed(d) + '%');
+  const cls = (v) => (v > 0 ? 'tw-up' : v < 0 ? 'tw-dn' : '');
+  const fmtN = d3.format(',.0f'), fmt2 = d3.format(',.2f');
+  const parse = d3.utcParse('%Y-%m-%d'), fdate = d3.utcFormat('%Y/%m/%d'), fshort = d3.utcFormat('%m/%d');
+  const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+  const r2 = (v, d = 2) => (v === null ? null : Math.round(v * 10 ** d) / 10 ** d);
+  const settle = (el, st) => { if (st !== 'loading') el.classList.remove('dash-skeleton'); };
+  const idxCol = (mk) => (mk === '上市' ? '加權指數' : '櫃買指數');
+  const flowCol = (mk, inst) => mk + inst + '億';
+  return { DEF, P, num, sel, pct, cls, fmtN, fmt2, parse, fdate, fshort, mean, r2, settle, idxCol, flowCol, band };
+})();
+
+dash.calc('perf', {
+  inputs: ['top20'],
+  title: '上榜後平均報酬',
+  description: '依篩選條件，計算上榜後 1/3/5/10/20 個交易日的平均個股報酬、平均與中位數超額報酬、勝率（超額>0 的比例）。',
+  fn: (top20) => {
+    const p = TW.P(); const rows = TW.sel(top20, p);
+    return [1, 3, 5, 10, 20].map((n) => {
+      const s = rows.map((r) => TW.num(r[`T${n}個股%`])).filter((v) => v !== null);
+      const x = rows.map((r) => TW.num(r[`T${n}超額%`])).filter((v) => v !== null);
+      const xs = [...x].sort((a, b) => a - b);
+      return { 期間: `${n}日`, 平均個股報酬: TW.r2(TW.mean(s)), 平均超額報酬: TW.r2(TW.mean(x)), 中位數超額報酬: TW.r2(x.length ? d3.median(xs) : null),
+        勝率: x.length ? TW.r2((x.filter((v) => v > 0).length / x.length) * 100, 1) : null, 樣本數: x.length };
+    });
+  },
+});
+
+dash.calc('leaders', {
+  inputs: ['top20'],
+  title: '最常上榜個股',
+  description: '依篩選條件，統計每檔個股上榜天數、上榜日累計買賣超張數，以及上榜後 5 日、20 日平均超額報酬，取前 15 檔。',
+  fn: (top20) => {
+    const p = TW.P(); const g = new Map();
+    for (const r of TW.sel(top20, p)) {
+      let o = g.get(r.代號); if (!o) { o = { 代號: r.代號, 名稱: r.名稱, n: 0, lots: 0, x5: [], x20: [] }; g.set(r.代號, o); }
+      o.n++; o.lots += TW.num(r.買賣超張數) || 0;
+      const a = TW.num(r['T5超額%']), b = TW.num(r['T20超額%']); if (a !== null) o.x5.push(a); if (b !== null) o.x20.push(b);
+    }
+    return [...g.values()].sort((a, b) => b.n - a.n || Math.abs(b.lots) - Math.abs(a.lots)).slice(0, 15)
+      .map((o) => ({ 代號: o.代號, 名稱: o.名稱, 上榜天數: o.n, 累計張數: Math.round(o.lots), 平均5日超額: TW.r2(TW.mean(o.x5)), 平均20日超額: TW.r2(TW.mean(o.x20)) }));
+  },
+});
+
+dash.calc('mktsum', {
+  inputs: ['market'],
+  title: '期間大盤與法人彙總',
+  description: '所選市場指數在資料期間的漲跌幅、所選法人全年累計買賣超（億元），以及法人每日買賣超與當日、隔日指數漲跌的相關係數。',
+  fn: (market) => {
+    const p = TW.P(); const ic = TW.idxCol(p.mk), fc = TW.flowCol(p.mk, p.inst), pc = p.mk === '上市' ? '加權漲跌' : '櫃買漲跌';
+    const rows = market.filter((r) => TW.num(r[ic]) !== null);
+    if (!rows.length) return [];
+    const a = TW.num(rows[0][ic]), b = TW.num(rows[rows.length - 1][ic]);
+    const f = rows.map((r) => TW.num(r[fc])), m = rows.map((r) => TW.num(r[pc]));
+    const corr = (x, y) => { const pr = x.map((v, i) => [v, y[i]]).filter(([u, w]) => u !== null && w !== null); const mx = d3.mean(pr, (d) => d[0]), my = d3.mean(pr, (d) => d[1]);
+      let sxy = 0, sxx = 0, syy = 0; for (const [u, w] of pr) { sxy += (u - mx) * (w - my); sxx += (u - mx) ** 2; syy += (w - my) ** 2; } return sxx && syy ? sxy / Math.sqrt(sxx * syy) : null; };
+    return [{ 起始日: rows[0].日期, 結束日: rows[rows.length - 1].日期, 指數起: a, 指數迄: b, 期間漲跌: TW.r2((b / a - 1) * 100),
+      法人累計億: TW.r2(d3.sum(f)), 相關當日: TW.r2(corr(f, m)), 相關隔日: TW.r2(corr(f.slice(0, -1), m.slice(1))) }];
+  },
+});
+
+dash.calc('stockpx', {
+  inputs: ['prices', 'top20', 'leaders', 'stocks'],
+  title: '個股收盤價與上榜日',
+  description: '所選個股每日收盤價，並標出它在任一外資／投信買賣超前 20 名榜上的日子。',
+  fn: (prices, top20, leaders, stocks) => {
+    const p = TW.P(); const code = p.stock || (leaders && leaders[0] ? leaders[0].代號 : '');
+    if (!code) return [];
+    const tag = new Map();
+    for (const r of top20) if (r.代號 === code) { const k = r.日期; const s = tag.get(k) || new Set(); s.add(r.法人 + r.方向); tag.set(k, s); }
+    const st = stocks.find((s) => s.代號 === code);
+    return prices.filter((r) => TW.num(r[code]) !== null).map((r) => ({ 日期: r.日期, 代號: code, 名稱: st ? st.名稱 : '', 收盤價: TW.num(r[code]), 上榜: tag.has(r.日期) ? [...tag.get(r.日期)].join('、') : '' }));
+  },
+});
+
+dash.calc('daylist', {
+  inputs: ['top20', 'market'],
+  title: '當日排行',
+  description: '所選日期、依篩選條件的前 20 名清單，附上榜後的個股報酬與超額報酬。',
+  fn: (top20, market) => {
+    const p = TW.P(); const day = p.day || (market.length ? market[market.length - 1].日期 : '');
+    const rk = p.basis === '張數' ? '張數排名' : '金額排名';
+    return TW.sel(top20.filter((r) => r.日期 === day), p).sort((a, b) => +a[rk] - +b[rk])
+      .map((r) => ({ 名次: +r[rk], 代號: r.代號, 名稱: r.名稱, 買賣超張數: TW.num(r.買賣超張數), 估算金額億: TW.num(r.估算金額億), 收盤價: TW.num(r.收盤價),
+        '當日漲跌%': TW.num(r['當日漲跌%']), 'T1個股%': TW.num(r['T1個股%']), 'T5個股%': TW.num(r['T5個股%']), 'T5超額%': TW.num(r['T5超額%']), 'T20個股%': TW.num(r['T20個股%']), 'T20超額%': TW.num(r['T20超額%']) }));
+  },
+});
+</script>
+
+<script>
+// 篩選器：只監聽與設定 value
+const FMAP = { 'f-mk': 'mk', 'f-inst': 'inst', 'f-side': 'side', 'f-basis': 'basis', 'f-band': 'band' };
+for (const [id, key] of Object.entries(FMAP)) {
+  document.querySelectorAll('#' + id).forEach((el) => { el.addEventListener('change', () => dash.setParams({ [key]: el.value, stock: null })); });
+}
+const goStock = () => { document.querySelectorAll('#stock-input').forEach((el) => { const v = el.value.trim(); if (/^\d{4}$/.test(v)) dash.setParams({ stock: v }); }); };
+document.querySelectorAll('#stock-go').forEach((b) => b.addEventListener('click', goStock));
+document.querySelectorAll('#stock-input').forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') goStock(); }));
+const stepDay = (d) => {
+  const m = dash.data('market'); if (m.status !== 'ok') return;
+  const days = m.data.map((r) => r.日期); const cur = TW.P().day || days[days.length - 1];
+  let i = days.indexOf(cur); if (i < 0) i = days.length - 1; i = Math.max(0, Math.min(days.length - 1, i + d));
+  dash.setParams({ day: days[i] });
+};
+document.querySelectorAll('#day-prev').forEach((b) => b.addEventListener('click', () => stepDay(-1)));
+document.querySelectorAll('#day-next').forEach((b) => b.addEventListener('click', () => stepDay(1)));
+dash.onData(() => {
+  const p = TW.P();
+  for (const [id, key] of Object.entries(FMAP)) document.querySelectorAll('#' + id).forEach((el) => { if (document.activeElement !== el) el.value = p[key]; });
+});
+</script>
+
+<script>
+// 文字與數字
+const PERF = () => dash.data('perf');
+const perfRow = (n) => { const d = PERF(); return d.status === 'ok' && d.data ? d.data.find((r) => r.期間 === n) : null; };
+dash.draw('grp', (el) => { const p = TW.P(); el.textContent = `${p.mk}${p.inst}${p.side}前 ${p.band.replace('-', '–')} 名（${p.basis}排名）`; TW.settle(el, 'ok'); });
+const pctTile = (key, field, d = 2, cl = true) => (el) => {
+  const st = PERF().status; TW.settle(el, st); const r = perfRow(key);
+  if (!r || r[field] === null) { el.textContent = '—'; el.className = el.className.replace(/tw-(up|dn)/g, ''); return; }
+  el.textContent = field === '勝率' ? r[field].toFixed(1) + '%' : TW.pct(r[field], d);
+  el.classList.remove('tw-up', 'tw-dn'); if (cl && field !== '勝率') { const c = TW.cls(r[field]); if (c) el.classList.add(c); }
+};
+dash.draw('t20x', pctTile('20日', '平均超額報酬'));
+dash.draw('t20w', pctTile('20日', '勝率'));
+dash.draw('t5x', pctTile('5日', '平均超額報酬'));
+dash.draw('t5w', pctTile('5日', '勝率'));
+dash.draw('t20x2', pctTile('20日', '平均超額報酬'));
+dash.draw('t20n', (el) => { const st = PERF().status; TW.settle(el, st); const r = perfRow('20日'); el.textContent = r ? TW.fmtN(r.樣本數) : '—'; });
+const MS = () => { const d = dash.data('mktsum'); return d.status === 'ok' && d.data && d.data[0] ? d.data[0] : null; };
+dash.draw('idxname', (el) => { el.textContent = TW.idxCol(TW.P().mk); });
+dash.draw('idxchg', (el) => { const d = dash.data('mktsum'); TW.settle(el, d.status); const r = MS(); el.classList.remove('tw-up', 'tw-dn'); if (!r) { el.textContent = d.status === 'error' ? '載入失敗' : '—'; return; } el.textContent = TW.pct(r.期間漲跌); const c = TW.cls(r.期間漲跌); if (c) el.classList.add(c); });
+dash.draw('range', (el) => { const r = MS(); el.textContent = r ? `${TW.fdate(TW.parse(r.起始日))} ${TW.fmt2(r.指數起)} → ${TW.fdate(TW.parse(r.結束日))} ${TW.fmt2(r.指數迄)}` : '—'; });
+dash.draw('flowsum', (el) => { const d = dash.data('mktsum'); TW.settle(el, d.status); const r = MS(); el.classList.remove('tw-up', 'tw-dn'); if (!r) { el.textContent = '—'; return; } el.textContent = (r.法人累計億 > 0 ? '+' : '') + TW.fmt2(r.法人累計億); const c = TW.cls(r.法人累計億); if (c) el.classList.add(c); });
+dash.draw('corr0', (el) => { const r = MS(); el.textContent = r && r.相關當日 !== null ? r.相關當日.toFixed(2) + `（隔日 ${r.相關隔日.toFixed(2)}）` : '—'; });
+dash.draw('upd', (el) => { const m = dash.data('market'); el.textContent = m.status === 'ok' && m.data.length ? TW.fdate(TW.parse(m.data[m.data.length - 1].日期)) : (m.status === 'error' ? '資料載入失敗' : '載入中…'); });
+dash.draw('sw0', (el) => { el.style.background = dash.colors[0]; });
+dash.draw('sw1', (el) => { el.style.background = dash.colors[1]; });
+</script>
+
+<script>
+// 共用：tooltip
+window.TWTip = (el) => { const t = document.createElement('div'); t.className = 'tw-tip'; t.hidden = true; el.appendChild(t);
+  return { show(x, y, lines) { t.replaceChildren(...lines.map(([k, v, c]) => { const d = document.createElement('div'); if (k) { const s = document.createElement('span'); s.className = 'tw-tk'; s.textContent = k + ' '; d.appendChild(s); } const b = document.createElement('span'); b.textContent = v; if (c) b.className = c; d.appendChild(b); return d; }));
+      t.hidden = false; const w = el.clientWidth, tw = t.offsetWidth; t.style.left = Math.min(Math.max(0, x + 12), w - tw) + 'px'; t.style.top = Math.max(0, y - 10) + 'px'; },
+    hide() { t.hidden = true; } }; };
+
+// 大盤＋法人圖
+dash.draw('mktchart', (el) => {
+  const d = dash.data('market'); TW.settle(el, d.status); el.replaceChildren();
+  if (d.status === 'error') { const m = document.createElement('div'); m.className = 'tw-msg'; m.textContent = '大盤資料載入失敗。'; el.appendChild(m); return; }
+  if (d.status !== 'ok') { el.textContent = '—'; return; }
+  const p = TW.P(); const ic = TW.idxCol(p.mk), fc = TW.flowCol(p.mk, p.inst), pc = p.mk === '上市' ? '加權漲跌' : '櫃買漲跌';
+  const rows = d.data.map((r) => ({ t: TW.parse(r.日期), i: TW.num(r[ic]), f: TW.num(r[fc]), pc: TW.num(r[pc]) })).filter((r) => r.i !== null);
+  const W = Math.max(280, el.clientWidth), H1 = 220, H2 = 110, gap = 18, M = { l: 52, r: 10, t: 8, b: 22 };
+  const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${M.t + H1 + gap + H2 + M.b}`).attr('role', 'img').attr('aria-label', `${ic}收盤走勢與${p.mk}${p.inst}每日買賣超`);
+  const x = d3.scaleUtc().domain(d3.extent(rows, (r) => r.t)).range([M.l, W - M.r]);
+  const y1 = d3.scaleLinear().domain(d3.extent(rows, (r) => r.i)).nice().range([M.t + H1, M.t]);
+  const fm = d3.max(rows, (r) => Math.abs(r.f || 0)) || 1;
+  const y2 = d3.scaleLinear().domain([-fm, fm]).nice().range([M.t + H1 + gap + H2, M.t + H1 + gap]);
+  const xt = Math.max(2, Math.floor((W - M.l - M.r) / 80));
+  svg.append('g').attr('class', 'tw-grid').attr('transform', `translate(${M.l},0)`).call(d3.axisLeft(y1).ticks(5).tickSize(-(W - M.l - M.r)).tickFormat('')).call((g) => g.select('.domain').remove());
+  svg.append('g').attr('transform', `translate(${M.l},0)`).call(d3.axisLeft(y1).ticks(5).tickFormat(d3.format(',.0f'))).call((g) => g.select('.domain').remove());
+  svg.append('g').attr('transform', `translate(${M.l},0)`).call(d3.axisLeft(y2).ticks(4).tickFormat(d3.format(',.0f'))).call((g) => g.select('.domain').remove());
+  svg.append('g').attr('transform', `translate(0,${M.t + H1 + gap + H2})`).call(d3.axisBottom(x).ticks(xt).tickFormat(d3.utcFormat('%m月')));
+  svg.append('path').datum(rows).attr('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 1.6).attr('d', d3.line().x((r) => x(r.t)).y((r) => y1(r.i)));
+  const bw = Math.max(1, ((W - M.l - M.r) / rows.length) * 0.75);
+  svg.append('g').selectAll('rect').data(rows.filter((r) => r.f !== null)).join('rect').attr('x', (r) => x(r.t) - bw / 2).attr('width', bw)
+    .attr('y', (r) => y2(Math.max(0, r.f))).attr('height', (r) => Math.abs(y2(r.f) - y2(0))).style('fill', (r) => (r.f >= 0 ? '#e5484d' : '#30a46c'));
+  svg.append('line').attr('x1', M.l).attr('x2', W - M.r).attr('y1', y2(0)).attr('y2', y2(0)).style('stroke', 'var(--cds-chart-reference)');
+  svg.append('text').attr('x', M.l + 4).attr('y', M.t + H1 + gap - 4).text(`${p.mk}${p.inst}買賣超（億）`);
+  const cross = svg.append('line').attr('y1', M.t).attr('y2', M.t + H1 + gap + H2).style('stroke', 'var(--cds-chart-reference)').attr('opacity', 0);
+  const tip = TWTip(el); const bis = d3.bisector((r) => r.t).center;
+  svg.append('rect').attr('x', M.l).attr('y', M.t).attr('width', W - M.l - M.r).attr('height', H1 + gap + H2).attr('fill', 'transparent')
+    .on('pointermove', (e) => { const [mx, my] = d3.pointer(e); const r = rows[bis(rows, x.invert(mx))]; cross.attr('x1', x(r.t)).attr('x2', x(r.t)).attr('opacity', 1);
+      const sc = el.clientWidth / W; tip.show(x(r.t) * sc, my * sc, [['', TW.fdate(r.t)], [ic, TW.fmt2(r.i)], ['漲跌', TW.pct(r.pc * 100), TW.cls(r.pc)], [`${p.inst}買賣超`, r.f === null ? '—' : (r.f > 0 ? '+' : '') + TW.fmt2(r.f) + ' 億', TW.cls(r.f)]]); })
+    .on('pointerleave', () => { tip.hide(); cross.attr('opacity', 0); });
+});
+
+// 上榜後表現圖
+dash.draw('perfchart', (el) => {
+  const d = dash.data('perf'); TW.settle(el, d.status); el.replaceChildren();
+  if (d.status === 'error') { const m = document.createElement('div'); m.className = 'tw-msg'; m.textContent = '資料載入失敗。'; el.appendChild(m); return; }
+  if (d.status !== 'ok' || !d.data) { el.textContent = '—'; return; }
+  const rows = d.data; const keys = [['平均個股報酬', dash.colors[0]], ['平均超額報酬', dash.colors[1]]];
+  const W = Math.max(280, el.clientWidth), H = 240, M = { l: 44, r: 10, t: 18, b: 24 };
+  const vals = rows.flatMap((r) => keys.map(([k]) => r[k] || 0));
+  const y = d3.scaleLinear().domain([Math.min(0, d3.min(vals)), Math.max(0, d3.max(vals))]).nice().range([H - M.b, M.t]);
+  const x0 = d3.scaleBand().domain(rows.map((r) => r.期間)).range([M.l, W - M.r]).padding(0.25);
+  const x1 = d3.scaleBand().domain(keys.map((k) => k[0])).range([0, x0.bandwidth()]).padding(0.12);
+  const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', '上榜後各持有期間的平均個股報酬與平均超額報酬');
+  svg.append('g').attr('class', 'tw-grid').attr('transform', `translate(${M.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - M.l - M.r)).tickFormat('')).call((g) => g.select('.domain').remove());
+  svg.append('g').attr('transform', `translate(${M.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat((v) => v + '%')).call((g) => g.select('.domain').remove());
+  svg.append('g').attr('transform', `translate(0,${H - M.b})`).call(d3.axisBottom(x0).tickSizeOuter(0));
+  svg.append('line').attr('x1', M.l).attr('x2', W - M.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-reference)');
+  const tip = TWTip(el);
+  const g = svg.append('g').selectAll('g').data(rows).join('g').attr('transform', (r) => `translate(${x0(r.期間)},0)`);
+  g.selectAll('rect').data((r) => keys.map(([k, c]) => ({ r, k, c, v: r[k] }))).join('rect').attr('x', (o) => x1(o.k)).attr('width', x1.bandwidth())
+    .attr('y', (o) => y(Math.max(0, o.v || 0))).attr('height', (o) => Math.abs(y(o.v || 0) - y(0))).style('fill', (o) => o.c)
+    .on('pointermove', (e, o) => { const [mx, my] = d3.pointer(e, el); tip.show(mx, my, [['', `持有 ${o.r.期間}`], ['平均個股', TW.pct(o.r.平均個股報酬)], ['平均超額', TW.pct(o.r.平均超額報酬)], ['勝率', o.r.勝率 === null ? '—' : o.r.勝率.toFixed(1) + '%'], ['樣本', TW.fmtN(o.r.樣本數)]]); })
+    .on('pointerleave', () => tip.hide());
+  g.selectAll('text.v').data((r) => keys.map(([k]) => ({ k, v: r[k] }))).join('text').attr('class', 'v').attr('text-anchor', 'middle')
+    .attr('x', (o) => x1(o.k) + x1.bandwidth() / 2).attr('y', (o) => (o.v >= 0 ? y(o.v) - 4 : y(o.v) + 12)).text((o) => (o.v === null ? '' : o.v.toFixed(1)));
+});
+
+// 表格
+const cell = (tr, text, c) => { const td = document.createElement('td'); td.textContent = text; if (c) td.className = c; tr.appendChild(td); return td; };
+const failRow = (tb, n, msg) => { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = n; td.className = 'tw-l tw-msg'; td.textContent = msg; tr.appendChild(td); tb.appendChild(tr); };
+dash.draw('perfrows', (tb) => {
+  const d = dash.data('perf'); tb.replaceChildren(); if (d.status === 'error') return failRow(tb, 6, '資料載入失敗。'); if (d.status !== 'ok' || !d.data) return;
+  for (const r of d.data) { const tr = document.createElement('tr'); cell(tr, r.期間, 'tw-l'); cell(tr, TW.pct(r.平均個股報酬), TW.cls(r.平均個股報酬)); cell(tr, TW.pct(r.平均超額報酬), TW.cls(r.平均超額報酬));
+    cell(tr, TW.pct(r.中位數超額報酬), TW.cls(r.中位數超額報酬)); cell(tr, r.勝率 === null ? '' : r.勝率.toFixed(1) + '%'); cell(tr, TW.fmtN(r.樣本數)); tb.appendChild(tr); }
+});
+dash.draw('leaderrows', (tb) => {
+  const d = dash.data('leaders'); tb.replaceChildren(); if (d.status === 'error') return failRow(tb, 6, '資料載入失敗。'); if (d.status !== 'ok' || !d.data) return;
+  if (!d.data.length) return failRow(tb, 6, '這個條件下沒有資料。');
+  const s = dash.data('stockpx'); const cur = s.status === 'ok' && s.data && s.data[0] ? s.data[0].代號 : '';
+  for (const r of d.data) { const tr = document.createElement('tr'); tr.dataset.key = r.代號; if (r.代號 === cur) tr.className = 'tw-on';
+    cell(tr, r.代號, 'tw-l'); cell(tr, r.名稱, 'tw-l'); cell(tr, TW.fmtN(r.上榜天數)); cell(tr, TW.fmtN(r.累計張數), TW.cls(r.累計張數));
+    cell(tr, TW.pct(r.平均5日超額), TW.cls(r.平均5日超額)); cell(tr, TW.pct(r.平均20日超額), TW.cls(r.平均20日超額));
+    tr.addEventListener('click', () => dash.setParams({ stock: r.代號 })); tb.appendChild(tr); }
+});
+dash.draw('dayrows', (tb) => {
+  const d = dash.data('daylist'); tb.replaceChildren(); if (d.status === 'error') return failRow(tb, 12, '資料載入失敗。'); if (d.status !== 'ok' || !d.data) return;
+  if (!d.data.length) return failRow(tb, 12, '這天沒有符合條件的資料。');
+  for (const r of d.data) { const tr = document.createElement('tr'); tr.dataset.key = r.代號;
+    cell(tr, r.名次); cell(tr, r.代號, 'tw-l'); cell(tr, r.名稱, 'tw-l'); cell(tr, TW.fmtN(r.買賣超張數), TW.cls(r.買賣超張數)); cell(tr, r.估算金額億 === null ? '' : TW.fmt2(r.估算金額億), TW.cls(r.估算金額億));
+    cell(tr, r.收盤價 === null ? '' : TW.fmt2(r.收盤價)); for (const k of ['當日漲跌%', 'T1個股%', 'T5個股%', 'T5超額%', 'T20個股%', 'T20超額%']) cell(tr, TW.pct(r[k]), TW.cls(r[k]));
+    tr.addEventListener('click', () => dash.setParams({ stock: r.代號 })); tb.appendChild(tr); }
+});
+dash.draw('daypick', (el) => {
+  const m = dash.data('market'); if (m.status !== 'ok' || !m.data.length) return;
+  const days = m.data.map((r) => r.日期); el.min = days[0]; el.max = days[days.length - 1];
+  if (document.activeElement !== el) el.value = TW.P().day || days[days.length - 1];
+  el.onchange = () => { if (el.value && el.validity.valid) { let v = el.value; if (!days.includes(v)) { const nx = days.find((x) => x >= v); v = nx || days[days.length - 1]; } dash.setParams({ day: v }); } };
+});
+dash.draw('daytitle', (el) => {
+  const m = dash.data('market'); if (m.status !== 'ok' || !m.data.length) { el.textContent = '—'; return; }
+  const p = TW.P(); const day = p.day || m.data[m.data.length - 1].日期;
+  el.textContent = `${TW.fdate(TW.parse(day))}　${p.mk}${p.inst}${p.side}，依${p.basis}排名第 ${p.band.replace('-', '–')} 名`;
+});
+
+// 個股
+dash.draw('stocksel', (sel) => {
+  const d = dash.data('leaders'); const s = dash.data('stockpx');
+  const cur = s.status === 'ok' && s.data && s.data[0] ? s.data[0] : null;
+  const opts = (d.status === 'ok' && d.data ? d.data : []).map((r) => new Option(`${r.代號} ${r.名稱}`, r.代號));
+  if (cur && !opts.some((o) => o.value === cur.代號)) opts.unshift(new Option(`${cur.代號} ${cur.名稱}`, cur.代號));
+  sel.replaceChildren(...opts); if (cur) sel.value = cur.代號;
+  sel.onchange = () => dash.setParams({ stock: sel.value });
+});
+dash.draw('stockname', (el) => {
+  const s = dash.data('stockpx'); const r = s.status === 'ok' && s.data && s.data[0] ? s.data : null;
+  if (!r) { el.textContent = s.status === 'ok' ? '找不到這檔個股的價格（只收錄曾上榜的個股）。' : '—'; return; }
+  el.textContent = `${r[0].代號} ${r[0].名稱}：全期間上榜 ${r.filter((x) => x.上榜).length} 天`;
+});
+dash.draw('stockchart', (el) => {
+  const d = dash.data('stockpx'); TW.settle(el, d.status); el.replaceChildren();
+  if (d.status === 'error') { const m = document.createElement('div'); m.className = 'tw-msg'; m.textContent = '資料載入失敗。'; el.appendChild(m); return; }
+  if (d.status !== 'ok' || !d.data || !d.data.length) { el.textContent = '—'; return; }
+  const rows = d.data.map((r) => ({ ...r, t: TW.parse(r.日期) }));
+  const W = Math.max(280, el.clientWidth), H = 260, M = { l: 48, r: 10, t: 10, b: 24 };
+  const x = d3.scaleUtc().domain(d3.extent(rows, (r) => r.t)).range([M.l, W - M.r]);
+  const y = d3.scaleLinear().domain(d3.extent(rows, (r) => r.收盤價)).nice().range([H - M.b, M.t]);
+  const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', `${rows[0].代號} ${rows[0].名稱} 收盤價走勢與上榜日`);
+  svg.append('g').attr('class', 'tw-grid').attr('transform', `translate(${M.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - M.l - M.r)).tickFormat('')).call((g) => g.select('.domain').remove());
+  svg.append('g').attr('transform', `translate(${M.l},0)`).call(d3.axisLeft(y).ticks(5)).call((g) => g.select('.domain').remove());
+  svg.append('g').attr('transform', `translate(0,${H - M.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((W - M.l - M.r) / 80))).tickFormat(d3.utcFormat('%m月')));
+  svg.append('path').datum(rows).attr('fill', 'none').style('stroke', dash.colors[0]).attr('stroke-width', 1.5).attr('d', d3.line().x((r) => x(r.t)).y((r) => y(r.收盤價)));
+  const col = (s) => { const b = s.includes('買超'), v = s.includes('賣超'); return b && v ? '#f5a524' : b ? '#e5484d' : '#30a46c'; };
+  svg.append('g').selectAll('circle').data(rows.filter((r) => r.上榜)).join('circle').attr('cx', (r) => x(r.t)).attr('cy', (r) => y(r.收盤價)).attr('r', 3).style('fill', (r) => col(r.上榜));
+  const tip = TWTip(el); const bis = d3.bisector((r) => r.t).center;
+  const dot = svg.append('circle').attr('r', 4.5).attr('fill', 'none').style('stroke', 'var(--color-fg)').attr('opacity', 0);
+  svg.append('rect').attr('x', M.l).attr('y', M.t).attr('width', W - M.l - M.r).attr('height', H - M.t - M.b).attr('fill', 'transparent')
+    .on('pointermove', (e) => { const [mx, my] = d3.pointer(e); const r = rows[bis(rows, x.invert(mx))]; dot.attr('cx', x(r.t)).attr('cy', y(r.收盤價)).attr('opacity', 1);
+      const sc = el.clientWidth / W; tip.show(x(r.t) * sc, my * sc, [['', TW.fdate(r.t)], ['收盤', TW.fmt2(r.收盤價)], ['上榜', r.上榜 || '—']]); })
+    .on('pointerleave', () => { tip.hide(); dot.attr('opacity', 0); });
+});
+</script>
+
+<p class="tw-foot">資料來源：<a href="https://www.twse.com.tw/" target="_blank" rel="noopener">臺灣證券交易所</a>、<a href="https://www.tpex.org.tw/" target="_blank" rel="noopener">證券櫃檯買賣中心</a>公開資料。僅供研究參考，不構成投資建議。</p>
+</div>
+<script>dash._start();</script>
+</body>
+</html>
