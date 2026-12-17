@@ -29,6 +29,9 @@ SIGNALS = [
     {'id': 'both', 'name': '土洋同步買超', 'kind': 'watch', 'hold': '20 個交易日',
      'desc': '同一天外資、投信都在買超前 20 名榜上。前兩年很強，2026 年方向一致但統計還不夠強。',
      'research': '土洋同步買超'},
+    {'id': 'sboth', 'name': '土洋同步賣超', 'kind': 'info', 'hold': '—',
+     'desc': '同一天外資、投信都在賣超前 20 名榜上。三年回測顯示之後的表現跟對照組差不多，沒有明顯的下跌預測力，所以只列出參考，不要單憑它就賣出。',
+     'research': '土洋同步賣超'},
     {'id': 'f610', 'name': '外資買超金額第 6–10 名', 'kind': 'watch', 'hold': '20 個交易日',
      'desc': '外資買超金額（股數×收盤價）排在第 6–10 名。比第 1–5 名更穩，但 2026 年統計還不夠強。',
      'research': '外資買超 金額第6-10名'},
@@ -52,6 +55,7 @@ def events_for(P):
     out['f34'] = [k in fb and 3 <= st_fb[k] <= 4 for k in key]
     out['fbts'] = [k in fb and k in ts for k in key]
     out['both'] = [k in fb and k in tb for k in key]
+    out['sboth'] = [k in fs and k in ts for k in key]
     out['f610'] = [k in fb and 6 <= (amt.get(k) if not pd.isna(amt.get(k, np.nan)) else 0) <= 10 for k in key]
     out['tfirst'] = [k in tb and k[0] >= 20 and all((k[0] - d, k[1]) not in tb for d in range(1, 21)) for k in key]
     out['fs5'] = [k in fs and st_fs[k] >= 5 for k in key]

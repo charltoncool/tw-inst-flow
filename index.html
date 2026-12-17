@@ -55,7 +55,7 @@ details { font-size:13px; color:var(--muted); } details li { margin:4px 0; }
 .sig h3 { font-size:15px; margin:0; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .sig .cnt { margin-left:auto; font-size:12px; color:var(--muted); font-weight:400; }
 .tag { font-size:11px; padding:2px 8px; border-radius:999px; font-weight:600; }
-.tag.good { background:rgba(229,72,77,.12); color:var(--up); } .tag.watch { background:rgba(245,165,36,.15); color:#b7791f; } .tag.avoid { background:rgba(48,164,108,.14); color:var(--dn); }
+.tag.good { background:rgba(229,72,77,.12); color:var(--up); } .tag.watch { background:rgba(245,165,36,.15); color:#b7791f; } .tag.avoid { background:rgba(48,164,108,.14); color:var(--dn); } .tag.info { background:var(--bg); color:var(--muted); border:1px solid var(--line); }
 .sig .d { font-size:12px; color:var(--muted); margin:0; }
 .sig .st { font-size:12px; margin:0; line-height:1.6; } .sig .st b { font-weight:600; }
 .sig .tw { max-height:260px; overflow-y:auto; }
@@ -421,7 +421,7 @@ function drawStreaks(all, MB, day) {
 
 
 // ---------- 每日訊號清單 ----------
-const TAGS = { good: '經驗證', watch: '觀察中', avoid: '避開' };
+const TAGS = { good: '經驗證', watch: '觀察中', avoid: '避開', info: '參考' };
 function drawSignals(day, from, to) {
   const el = $('g-list'); el.replaceChildren();
   if (!D.sig || !D.sigStats) { el.textContent = '訊號資料載入中…'; return; }
