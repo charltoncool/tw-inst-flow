@@ -122,6 +122,13 @@ td.code { font-weight:500; color:var(--ink2); }
 
 /* 圖表 */
 .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:13px; color:var(--muted); margin:0 0 6px; } .legend i { display:inline-block; width:11px; height:11px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
+.legend i.ln { width:18px; height:0; border-radius:0; border-top:2.5px solid; background:none; vertical-align:3px; } .legend i.ln.dash { border-top-style:dashed; }
+/* 載入中 */
+.loader { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:40; }
+.loader-box { display:flex; flex-direction:column; align-items:center; gap:12px; background:rgba(255,255,255,.94); border:1px solid var(--line); border-radius:12px; padding:22px 28px; box-shadow:var(--shadow); color:var(--ink); font-size:14px; }
+.spin { width:38px; height:38px; border-radius:50%; border:4px solid #dde3ee; border-top-color:var(--ink); border-right-color:#f2b53a; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation:none; border-color:var(--ink); } }
 .chart { position:relative; min-height:200px; } .chart svg { display:block; width:100%; }
 .chart text { font-size:12px; fill:var(--muted); font-family:var(--sans); } .chart .domain, .chart .tick line { stroke:var(--axis); } .grid line { stroke:var(--grid); }
 .tip { position:absolute; pointer-events:none; background:var(--pop); border:1px solid var(--popline); box-shadow:var(--shadow); border-radius:8px; padding:8px 10px; font-size:13px; line-height:1.6; white-space:nowrap; z-index:5; }
@@ -229,8 +236,9 @@ details.defs { font-size:14px; color:var(--muted); } details.defs summary { curs
     </div>
     <div class="panel" id="market">
       <h2>大盤走勢與法人每日買賣超</h2>
-      <p class="sub">上方為指數收盤；下方為所選法人在所選市場的整體買賣超金額（億元，紅＝買超、綠＝賣超）。</p>
-      <div class="chart" id="c-market" style="min-height:380px"></div>
+      <p class="sub">上方為指數收盤；下方為所選法人在所選市場的整體買賣超金額（億元）。</p>
+      <div class="legend"><span><i style="background:var(--accent)"></i>指數收盤</span><span><i style="background:var(--up)"></i>買超</span><span><i style="background:var(--dn)"></i>賣超</span><span><i class="ln" style="border-color:var(--ink)"></i>5 日均線</span><span><i class="ln dash" style="border-color:#c9971c"></i>20 日均線</span></div>
+      <div class="chart" id="c-market" style="min-height:450px"></div>
     </div>
   </section>
 
@@ -267,6 +275,8 @@ details.defs { font-size:14px; color:var(--muted); } details.defs summary { curs
 </main>
 <footer class="foot"><span>資料來源：<a href="https://www.twse.com.tw/" target="_blank" rel="noopener">臺灣證券交易所</a>、<a href="https://www.tpex.org.tw/" target="_blank" rel="noopener">證券櫃檯買賣中心</a>。僅供研究參考，不構成投資建議。</span><span>設計者：王崇禮</span></footer>
 
+<div class="loader" id="loader" role="status" aria-live="polite"><div class="loader-box"><div class="spin" aria-hidden="true"></div><span id="loader-t">資料載入中…</span></div></div>
+
 <div class="modal" id="modal" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-title">
     <div class="sheet-h"><div><h3 id="m-title">—</h3><div class="meta" id="m-meta"></div></div><button class="x" id="m-close" aria-label="關閉">✕</button></div>
@@ -274,9 +284,9 @@ details.defs { font-size:14px; color:var(--muted); } details.defs summary { curs
       <div class="kv" id="m-kv"></div>
       <div class="panel">
         <h2>股價走勢與法人上榜日</h2>
-        <div class="legend"><span><i style="background:var(--up)"></i>買超上榜</span><span><i style="background:var(--dn)"></i>賣超上榜</span><span><i style="background:var(--warn)"></i>同日有買有賣</span><span><i style="background:var(--accent)"></i>外資張數</span><span><i style="background:var(--c2)"></i>投信張數</span></div>
+        <div class="legend"><span><i style="background:var(--up)"></i>買超上榜</span><span><i style="background:var(--dn)"></i>賣超上榜</span><span><i style="background:var(--warn)"></i>同日有買有賣</span><span><i style="background:var(--accent)"></i>外資張數</span><span><i style="background:var(--c2)"></i>投信張數</span><span><i class="ln" style="border-color:#1f5fbf"></i>外資 10 日均線</span><span><i class="ln dash" style="border-color:#d98a1c"></i>投信 10 日均線</span></div>
         <div class="chart" id="m-chart" style="min-height:330px"></div>
-        <p class="sub" style="margin:6px 0 0">下方為上榜當天的買賣超張數（沒上榜的日子沒有資料）。圖表顯示所選資料區間。</p>
+        <p class="sub" style="margin:6px 0 0">下方柱狀為上榜當天的買賣超張數；均線把沒上榜的日子當作 0 計算，用來看外資、投信近期是持續加碼還是轉為調節。圖表顯示所選資料區間。</p>
       </div>
       <div class="panel">
         <h2>區間內上榜紀錄</h2>
@@ -364,12 +374,13 @@ function tipper(el) { const t = document.createElement('div'); t.className = 'ti
     t.hidden = false; const w = el.clientWidth; t.style.left = Math.min(Math.max(0, x + 12), w - t.offsetWidth) + 'px'; t.style.top = Math.max(0, y - 10) + 'px'; }, hide() { t.hidden = true; } }; }
 function priceFlowChart(el, pts, opts) { // pts: {t, p, a, b, tag}
   el.replaceChildren(); if (!pts.length) { el.textContent = '這個區間沒有資料'; return; }
-  const W = Math.max(280, el.clientWidth), H1 = opts.h1 || 220, H2 = opts.h2 || 110, gap = 18, M = { l: 66, r: 10, t: 8, b: 22 };
+  const W = Math.max(280, el.clientWidth), H1 = opts.h1 || 230, H2 = opts.h2 || 170, gap = 18, M = { l: 66, r: 10, t: 8, b: 22 };
   const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${M.t + H1 + gap + H2 + M.b}`).attr('role', 'img').attr('aria-label', opts.label);
   const x = d3.scaleUtc().domain(d3.extent(pts, (d) => d.t)).range([M.l, W - M.r]);
   const y1 = d3.scaleLinear().domain(d3.extent(pts.filter((d) => d.p !== null), (d) => d.p)).nice().range([M.t + H1, M.t]);
-  const vals = pts.flatMap((d) => [d.a, d.b]).filter((v) => v !== null && v !== undefined); const fm = d3.max(vals, Math.abs) || 1;
-  const y2 = d3.scaleLinear().domain([-fm, fm]).nice().range([M.t + H1 + gap + H2, M.t + H1 + gap]);
+  const vals = pts.flatMap((d) => [d.a, d.b]).filter((v) => v !== null && v !== undefined).map(Math.abs).sort(d3.ascending);
+  const fm = (vals.length > 40 ? d3.quantileSorted(vals, 0.97) : d3.max(vals)) || 1; // 少數極端值不撐開刻度，均線才看得出趨勢
+  const y2 = d3.scaleLinear().domain([-fm, fm]).nice().range([M.t + H1 + gap + H2, M.t + H1 + gap]).clamp(true);
   const xt = Math.max(2, Math.floor((W - M.l - M.r) / 80)); const span = (x.domain()[1] - x.domain()[0]) / 864e5;
   svg.append('g').attr('class', 'grid').attr('transform', `translate(${M.l},0)`).call(d3.axisLeft(y1).ticks(5).tickSize(-(W - M.l - M.r)).tickFormat('')).call((g) => g.select('.domain').remove());
   svg.append('g').attr('transform', `translate(${M.l},0)`).call(d3.axisLeft(y1).ticks(5).tickFormat(d3.format(',~f'))).call((g) => g.select('.domain').remove());
@@ -385,6 +396,11 @@ function priceFlowChart(el, pts, opts) { // pts: {t, p, a, b, tag}
   if (opts.marks) { const col = (s) => { const b = s.includes('買超'), v = s.includes('賣超'); return b && v ? 'var(--warn)' : b ? 'var(--up)' : 'var(--dn)'; };
     svg.append('g').selectAll('circle').data(pts.filter((d) => d.tag && d.p !== null)).join('circle').attr('cx', (d) => x(d.t)).attr('cy', (d) => y1(d.p)).attr('r', n > 300 ? 2.2 : 3).style('fill', (d) => col(d.tag)); }
   svg.append('line').attr('x1', M.l).attr('x2', W - M.r).attr('y1', y2(0)).attr('y2', y2(0)).style('stroke', 'var(--ref)');
+  for (const m of opts.ma || []) { // 均線：未上榜（沒有資料）的日子依 fillZero 以 0 計，否則略過
+    const v = pts.map((d) => { const x = d[m.key]; return x === null || x === undefined ? (m.fillZero ? 0 : null) : x; });
+    pts.forEach((d, i) => { const w = v.slice(Math.max(0, i - m.n + 1), i + 1).filter((x) => x !== null); d[m.id] = i >= m.n - 1 && w.length ? d3.mean(w) : null; });
+    svg.append('path').datum(pts).attr('fill', 'none').style('stroke', m.color).attr('stroke-width', 2).attr('stroke-dasharray', m.dash || null)
+      .attr('d', d3.line().defined((d) => d[m.id] !== null).x((d) => x(d.t)).y((d) => y2(d[m.id]))); }
   svg.append('text').attr('x', M.l + 4).attr('y', M.t + H1 + gap - 4).text(opts.flowLabel);
   const cross = svg.append('line').attr('y1', M.t).attr('y2', M.t + H1 + gap + H2).style('stroke', 'var(--ref)').attr('opacity', 0);
   const tip = tipper(el), bis = d3.bisector((d) => d.t).center;
@@ -434,7 +450,9 @@ function render() {
   }
   priceFlowChart($('c-market'), mk.map((r) => ({ t: parse(r.日期), p: num(r[ic]), a: num(r[fc]), pc: num(r[pc]) })), {
     label: `${ic}與${S.mk}${S.inst}每日買賣超`, flowLabel: `${S.mk}${S.inst}買賣超（億）`,
-    tip: (d) => [['', fdate(d.t)], [ic, f2(d.p)], ['漲跌', pct(d.pc * 100), cls(d.pc)], [`${S.inst}買賣超`, d.a === null ? '—' : (d.a > 0 ? '+' : '') + f2(d.a) + ' 億', cls(d.a)]] });
+    ma: [{ id: 'm5', key: 'a', n: 5, color: 'var(--ink)' }, { id: 'm20', key: 'a', n: 20, color: '#c9971c', dash: '5 3' }],
+    tip: (d) => [['', fdate(d.t)], [ic, f2(d.p)], ['漲跌', pct(d.pc * 100), cls(d.pc)], [`${S.inst}買賣超`, d.a === null ? '—' : (d.a > 0 ? '+' : '') + f2(d.a) + ' 億', cls(d.a)],
+      ['5 日均線', d.m5 === null || d.m5 === undefined ? '—' : f2(d.m5) + ' 億', cls(d.m5)], ['20 日均線', d.m20 === null || d.m20 === undefined ? '—' : f2(d.m20) + ' 億', cls(d.m20)]] });
 
   // 上榜後表現
   drawPerf(P);
@@ -597,8 +615,10 @@ function renderStock(c, all, MB, from, to) {
   const byDay = d3.group(inR, (r) => r.日期);
   const pts = []; for (let i = i0; i <= i1; i++) { const d = D.days[i]; const g = byDay.get(d) || []; const f = g.find((r) => r.法人 === '外資'), t = g.find((r) => r.法人 === '投信');
     pts.push({ t: parse(d), p: closeAt(i, c), a: f ? num(f.買賣超張數) : null, b: t ? num(t.買賣超張數) : null, tag: g.map((r) => r.法人 + r.方向).join('、') }); }
-  priceFlowChart($('m-chart'), pts.filter((d) => d.p !== null || d.a !== null || d.b !== null), { two: true, marks: true, label: `${c} ${name} 股價與法人上榜日`, flowLabel: '上榜日買賣超（張）', h1: 200, h2: 100,
-    tip: (d) => [['', fdate(d.t)], ['收盤', d.p === null ? '—' : f2(d.p)], ['上榜', d.tag || '—'], ['外資', d.a === null ? '—' : fN(d.a) + ' 張', cls(d.a)], ['投信', d.b === null ? '—' : fN(d.b) + ' 張', cls(d.b)]] });
+  priceFlowChart($('m-chart'), pts.filter((d) => d.p !== null || d.a !== null || d.b !== null), { two: true, marks: true, label: `${c} ${name} 股價與法人上榜日`, flowLabel: '上榜日買賣超（張）', h1: 200, h2: 160,
+    ma: [{ id: 'fa', key: 'a', n: 10, color: '#1f5fbf', fillZero: true }, { id: 'ta', key: 'b', n: 10, color: '#d98a1c', fillZero: true, dash: '5 3' }],
+    tip: (d) => [['', fdate(d.t)], ['收盤', d.p === null ? '—' : f2(d.p)], ['上榜', d.tag || '—'], ['外資', d.a === null ? '—' : fN(d.a) + ' 張', cls(d.a)], ['投信', d.b === null ? '—' : fN(d.b) + ' 張', cls(d.b)],
+      ['外資 10 日均線', d.fa === null || d.fa === undefined ? '—' : fN(d.fa) + ' 張', cls(d.fa)], ['投信 10 日均線', d.ta === null || d.ta === undefined ? '—' : fN(d.ta) + ' 張', cls(d.ta)]] });
   const tb = $('m-rows'); tb.replaceChildren(); const rs = [...inR].sort((a, b) => (a.日期 < b.日期 ? 1 : -1)).slice(0, 60);
   if (!rs.length) msgRow(tb, 8, '這段區間沒有上榜紀錄。');
   for (const r of rs) { const tr = document.createElement('tr'); td(tr, fdate(parse(r.日期)), 'l'); td(tr, r.法人 + r.方向, 'l ' + (r.方向 === '買超' ? 'up' : 'dn')); td(tr, `${r.張數排名 || '—'} / ${r.金額排名 || '—'}`); const l = num(r.買賣超張數); td(tr, fN(l), cls(l)); td(tr, r.收盤價 ? f2(+r.收盤價) : '');
@@ -606,13 +626,14 @@ function renderStock(c, all, MB, from, to) {
 }
 
 // ---------- 事件 ----------
-let busy = 0;
+let busy = 1; // 開頁時的基本資料
+const setBusy = (d) => { busy += d; $('loader').hidden = busy <= 0; document.querySelector('.main').classList.toggle('loading', busy > 0 && !!D.market); };
 function update() {
   saveHash();
   const ys = neededYears().filter((y) => !D.years[y]);
   if (!ys.length) return render();
-  document.querySelector('.main').classList.add('loading'); busy++;
-  Promise.all(ys.map(loadYear)).then(() => { busy--; if (!busy) document.querySelector('.main').classList.remove('loading'); render(); });
+  setBusy(1);
+  Promise.all(ys.map(loadYear)).then(() => { setBusy(-1); render(); }).catch((e) => { console.error(e); $('loader-t').textContent = '資料載入失敗，請重新整理頁面'; });
 }
 document.querySelectorAll('#presets button').forEach((b) => b.addEventListener('click', () => { S.preset = b.dataset.p; delete S.from; delete S.to; delete S.day; update(); }));
 for (const id of ['from', 'to']) $(id).addEventListener('change', (e) => { const el = e.target; if (!el.value || !el.validity.valid) return; S.preset = 'custom'; const [f, t] = rangeDates(); S.from = id === 'from' ? el.value : f; S.to = id === 'to' ? el.value : t; delete S.day; update(); });
@@ -636,11 +657,13 @@ Promise.all([d3.json(`data/updated.json?v=${ver}`), d3.csv(`data/market.csv?v=${
     D.info = info; D.market = market; D.stocks = stocks; D.days = market.map((r) => r.日期); D.days.forEach((d, i) => D.dpos.set(d, i));
     const pm = new Map(prices.map((r) => [r.日期, r])); D.prices = D.days.map((d) => pm.get(d) || null);
     $('upd').textContent = fdate(parse(info.last_date));
+    setBusy(1);
+    Promise.all([d3.csv(`data/signals.csv?v=${ver}`), d3.json(`data/signal_stats.json?v=${ver}`)]).then(([sg, ss]) => { D.sig = sg; D.sigStats = ss; setBusy(-1); render(); })
+      .catch((e) => { console.error(e); setBusy(-1); $('g-list').textContent = '訊號資料載入失敗，請重新整理頁面'; });
     update();
-    Promise.all([d3.csv(`data/signals.csv?v=${ver}`), d3.json(`data/signal_stats.json?v=${ver}`)]).then(([sg, ss]) => { D.sig = sg; D.sigStats = ss; render(); })
-      .catch((e) => { console.error(e); $('g-list').textContent = '訊號資料載入失敗'; });
+    setBusy(-1);
   })
-  .catch((e) => { console.error(e); $('upd').textContent = '資料載入失敗，請重新整理'; });
+  .catch((e) => { console.error(e); $('upd').textContent = '載入失敗'; $('loader-t').textContent = '資料載入失敗，請重新整理頁面'; });
 })();
 </script>
 </body>
