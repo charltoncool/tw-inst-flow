@@ -17,23 +17,29 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install pandas numpy requests
-      - name: 抓取新資料並重算
-        run: python scripts/update.py
-      - name: 有新資料就存回 repository
+      - name: 抓取新資料、存檔、檢查；不是最新就 30 分鐘後再抓一次
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          if git diff --cached --quiet; then
-            echo "沒有新資料"
-          else
-            git commit -m "資料更新 $(python -c "import json;print(json.load(open('data/updated.json'))['last_date'])")"
-            git push
-          fi
+          save() {
+            git add data
+            if git diff --cached --quiet; then echo "沒有新資料"; else
+              git commit -q -m "資料更新 $(python -c "import json;print(json.load(open('data/updated.json'))['last_date'])")"
+              git pull -q --rebase origin main && git push -q
+            fi
+          }
+          python -u scripts/update.py
+          save
+          if python scripts/check_latest.py; then exit 0; fi
+          echo "資料不是最新的，30 分鐘後再抓一次"
+          sleep 1800
+          python -u scripts/update.py
+          save
+          python scripts/check_latest.py   # 還是不對就讓這次執行失敗，GitHub 會寄信通知
