@@ -150,6 +150,18 @@ details.defs { font-size:14px; color:var(--muted); } details.defs summary { curs
 .kv > div { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
 .kv .k { font-size:13px; color:var(--muted); } .kv .v { font-size:20px; font-weight:700; margin-top:2px; font-variant-numeric:tabular-nums; }
 
+/* 分享圖卡 */
+.share-btn { display:inline-flex; align-items:center; gap:5px; font-size:13px; padding:4px 10px; color:var(--ink2); background:var(--panel); }
+.share-btn svg { width:15px; height:15px; }
+.share-btn.abs { position:absolute; top:18px; right:18px; }
+.share-btn.light { color:#fff; background:transparent; border-color:rgba(255,255,255,.35); padding:7px 12px; }
+.panel { position:relative; } .panel > h2 { padding-right:110px; }
+.sh-right { display:flex; gap:8px; align-items:center; }
+#share { z-index:40; } .share-sheet { max-width:640px; }
+.sh-actions { display:flex; gap:10px; } .sh-actions button { flex:1; padding:10px; font-weight:700; }
+.sh-actions .pri { background:var(--ink); color:#fff; border-color:var(--ink); }
+#sh-img { width:100%; height:auto; border:1px solid var(--line); border-radius:8px; background:#fff; }
+
 @media (max-width:760px) {
   html, body { font-size:15px; }
   .brand h1 { font-size:21px; }
@@ -206,6 +218,7 @@ details.defs { font-size:14px; color:var(--muted); } details.defs summary { curs
         <div class="d" id="g-bigdate">—</div>
         <div class="w" id="g-sum">—</div>
         <div class="daynav"><button id="g-prev" aria-label="前一交易日">‹ 前一日</button><input type="date" id="g-day" aria-label="日期"><button id="g-next" aria-label="後一交易日">後一日 ›</button></div>
+        <div id="g-share" style="margin-top:12px"></div>
       </div>
       <div>
         <div class="daynav" style="margin-bottom:12px"><span class="tb-label">市場</span><div class="seg" id="g-mkseg"><button data-v="">全部</button><button data-v="上市">上市</button><button data-v="上櫃">上櫃</button></div></div>
@@ -282,11 +295,18 @@ details.defs { font-size:14px; color:var(--muted); } details.defs summary { curs
 </main>
 <footer class="foot"><span>資料來源：<a href="https://www.twse.com.tw/" target="_blank" rel="noopener">臺灣證券交易所</a>、<a href="https://www.tpex.org.tw/" target="_blank" rel="noopener">證券櫃檯買賣中心</a>。僅供研究參考，不構成投資建議。</span><span>設計者：王崇禮</span></footer>
 
+<div class="modal" id="share" hidden>
+  <div class="sheet share-sheet" role="dialog" aria-modal="true" aria-labelledby="sh-title">
+    <div class="sheet-h"><div><h3 id="sh-title">分享圖卡</h3><div class="meta"><span>手機可長按圖片儲存，或用下方按鈕分享到 LINE 等 App。</span></div></div><button class="x" id="sh-close" aria-label="關閉">✕</button></div>
+    <div class="sheet-b"><div class="sh-actions"><button id="sh-share" class="pri" type="button">分享…</button><button id="sh-dl" type="button">下載圖片</button></div><img id="sh-img" alt=""></div>
+  </div>
+</div>
+
 <div class="loader" id="loader" role="status" aria-live="polite"><div class="loader-box"><div class="spin" aria-hidden="true"></div><span id="loader-t">資料載入中…</span></div></div>
 
 <div class="modal" id="modal" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-title">
-    <div class="sheet-h"><div><h3 id="m-title">—</h3><div class="meta" id="m-meta"></div></div><button class="x" id="m-close" aria-label="關閉">✕</button></div>
+    <div class="sheet-h"><div><h3 id="m-title">—</h3><div class="meta" id="m-meta"></div></div><div class="sh-right"><span id="m-share"></span><button class="x" id="m-close" aria-label="關閉">✕</button></div></div>
     <div class="sheet-b">
       <div class="kv" id="m-kv"></div>
       <div class="panel">
@@ -573,6 +593,9 @@ function drawSignals(day, from, to) {
     const card = el('article', 'sig k-' + st.kind); card.id = 'sig-' + id;
     const h = el('div', 'sig-head'); const cnt = el('span', 'cnt'); cnt.append(el('b', '', rows.length), document.createTextNode(' 檔'));
     h.append(el('span', 'tag ' + st.kind, TAGS[st.kind]), el('h3', '', st.name), cnt);
+    h.appendChild(shareBtn(() => ({ kicker: `${dayLabel(day)}　${S.gmk || '上市＋上櫃'}`, title: st.name, kind: st.kind, sub: `當天符合 ${rows.length} 檔`,
+      stats: [...card.querySelectorAll('.sig-stats > div')].map((d) => { const sk = d.querySelectorAll('.sk'); return { v: d.querySelector('.sv').textContent, c: cellCls(d.querySelector('.sv')), k: sk[0] ? sk[0].textContent : '', sub: sk[1] ? sk[1].textContent : '' }; }),
+      table: tableSpec(card.querySelector('table'), { max: 25 }), unit: '檔', note: cap.textContent + '。' + st.desc, file: `${st.name}_${day}` }), '分享'));
     const tr20 = st.train['20'] || {}, te20 = st.test['20'] || {};
     const occ = inRange.filter((r) => r.訊號 === id);
     let H = 20, rr = occ.map((r) => num(r['T20超額%'])).filter((v) => v !== null);
@@ -638,6 +661,153 @@ function renderStock(c, all, MB, from, to) {
   for (const r of rs) { const tr = document.createElement('tr'); td(tr, fdate(parse(r.日期)), 'l'); td(tr, r.法人 + r.方向, 'l ' + (r.方向 === '買超' ? 'up' : 'dn')); td(tr, `${r.張數排名 || '—'} / ${r.金額排名 || '—'}`); const l = num(r.買賣超張數); td(tr, fN(l), cls(l)); td(tr, r.收盤價 ? f2(+r.收盤價) : '');
     for (const k of ['當日漲跌%', 'T5個股%', 'T20個股%']) { const v = num(r[k]); td(tr, pct(v), cls(v)); } tb.appendChild(tr); }
 }
+
+// ---------- 分享圖卡 ----------
+const CV = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const SANS = '"Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif', SERIF = '"Noto Serif TC", "PMingLiU", serif';
+const FONT = (w, s, serif) => `${w} ${s}px ${serif ? SERIF : SANS}`;
+const KCOL = { good: ['--up', '--up-bg'], watch: ['--gold', '--gold-bg'], avoid: ['--dn', '--dn-bg'], info: ['--muted', '--info-bg'] };
+const cellCls = (c) => !c ? '' : c.classList.contains('up') ? 'up' : c.classList.contains('dn') ? 'dn' : '';
+function tableSpec(tbl, { skip = [], max = 25 } = {}) {
+  const hs = [...tbl.tHead.rows[0].cells];
+  const all = [...tbl.tBodies[0].rows].filter((r) => r.cells.length > 1);
+  let idx = hs.map((_, i) => i).filter((i) => !skip.includes(i));
+  idx = idx.filter((i) => !all.length || all.some((r) => r.cells[i] && r.cells[i].textContent.trim()));
+  return { head: idx.map((i) => ({ t: hs[i].textContent.trim(), l: hs[i].classList.contains('l') })),
+    rows: all.slice(0, max).map((r) => idx.map((i) => ({ t: r.cells[i] ? r.cells[i].textContent.trim() : '', c: cellCls(r.cells[i]) }))),
+    more: Math.max(0, all.length - max), empty: all.length ? '' : (tbl.tBodies[0].textContent.trim() || '沒有資料') };
+}
+function wrapText(ctx, text, maxW) { const out = []; let line = '';
+  for (const ch of String(text).match(/[A-Za-z0-9.,:%+\-−–→()\/]+|\s+|[^]/gu) || []) { if (ch === '\n') { out.push(line); line = ''; continue; } if (line && ctx.measureText(line + ch).width > maxW) { out.push(line); line = ch.trim() ? ch : ''; } else line += ch; }
+  if (line) out.push(line); return out; }
+function svgImage(svgEl) { // 把圖表 SVG 連同計算後的樣式轉成圖片
+  const clone = svgEl.cloneNode(true), src = [svgEl, ...svgEl.querySelectorAll('*')], dst = [clone, ...clone.querySelectorAll('*')];
+  const props = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-opacity', 'opacity', 'font-size', 'font-weight', 'text-anchor', 'dominant-baseline', 'display', 'visibility'];
+  src.forEach((s, i) => { const cs = getComputedStyle(s); dst[i].setAttribute('style', props.map((p) => `${p}:${cs.getPropertyValue(p)}`).join(';') + `;font-family:${SANS.replace(/"/g, "'")}`); });
+  const r = svgEl.getBoundingClientRect(); clone.setAttribute('width', r.width); clone.setAttribute('height', r.height); clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  if (!clone.getAttribute('viewBox')) clone.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
+  return new Promise((ok, no) => { const im = new Image(); im.onload = () => { URL.revokeObjectURL(url); ok({ im, w: r.width, h: r.height }); }; im.onerror = no; im.src = url; });
+}
+function legendSpec(el) { return el ? [...el.querySelectorAll('span')].map((s) => { const i = s.querySelector('i'); const cs = getComputedStyle(i);
+  return { t: s.textContent.trim(), line: i.classList.contains('ln'), dash: i.classList.contains('dash'), c: i.classList.contains('ln') ? cs.borderTopColor : cs.backgroundColor }; }) : []; }
+
+async function drawShare(sp) {
+  const W = 1080, P = 56, IW = W - P * 2, SC = 2;
+  const C = { ink: CV('--ink'), fg: CV('--fg'), muted: CV('--muted'), faint: CV('--faint'), line: CV('--line'), zebra: CV('--zebra'), up: CV('--up'), dn: CV('--dn'), gold: CV('--gold'), bg: CV('--bg') };
+  const col = (c) => (c === 'up' ? C.up : c === 'dn' ? C.dn : c === 'gold' ? C.gold : c === 'muted' ? C.muted : C.fg);
+  const txt = [sp.kicker, sp.title, sp.sub, sp.note, ...(sp.stats || []).flatMap((s) => [s.v, s.k, s.sub]), ...(sp.table ? [...sp.table.head.map((h) => h.t), ...sp.table.rows.flat().map((c) => c.t)] : []), '台股外資／投信 買賣超追蹤設計者王崇禮僅供研究參考不構成投資建議另有檔筆', TAGS[sp.kind] || ''].join('');
+  try { await Promise.all([document.fonts.load(FONT(400, 28), txt), document.fonts.load(FONT(700, 28), txt), document.fonts.load(FONT(700, 52, true), sp.title || '')]); } catch (e) { /* 字型載不到就用系統字 */ }
+  const chart = sp.svg ? await svgImage(sp.svg).catch(() => null) : null;
+  const run = (ctx, draw) => {
+    let y = 0;
+    // 標頭
+    const hp = 44; ctx.font = FONT(400, 26); const subL = sp.sub ? wrapText(ctx, sp.sub, IW) : [];
+    ctx.font = FONT(700, 50, true); const titL = wrapText(ctx, sp.title, IW - (sp.kind ? 140 : 0));
+    const hh = hp + 36 + 12 + titL.length * 64 + (subL.length ? 10 + subL.length * 38 : 0) + hp;
+    if (draw) { ctx.fillStyle = C.ink; ctx.fillRect(0, 0, W, hh); ctx.fillStyle = '#f2b53a'; ctx.fillRect(0, hh - 6, W, 6);
+      ctx.textBaseline = 'top'; ctx.fillStyle = '#f2b53a'; ctx.font = FONT(700, 26); ctx.fillText(sp.kicker || '', P, hp);
+      ctx.fillStyle = '#fff'; ctx.font = FONT(700, 50, true); titL.forEach((l, i) => ctx.fillText(l, P, hp + 48 + i * 64));
+      if (sp.kind) { const [fc, bc] = KCOL[sp.kind]; ctx.font = FONT(700, 26); const t = TAGS[sp.kind], tw = ctx.measureText(t).width + 32;
+        ctx.fillStyle = CV(bc); ctx.beginPath(); ctx.roundRect(W - P - tw, hp + 52, tw, 46, 8); ctx.fill(); ctx.fillStyle = CV(fc); ctx.fillText(t, W - P - tw + 16, hp + 61); }
+      ctx.fillStyle = '#c9d1df'; ctx.font = FONT(400, 26); subL.forEach((l, i) => ctx.fillText(l, P, hp + 48 + titL.length * 64 + 10 + i * 38)); }
+    y = hh + 36;
+    // 統計數字
+    if (sp.stats && sp.stats.length) {
+      const n = sp.stats.length, g = 16, bw = (IW - g * (n - 1)) / n; ctx.font = FONT(400, 23);
+      const lines = sp.stats.map((s) => [s.k, s.sub].filter(Boolean).flatMap((t) => wrapText(ctx, t, bw - 40)));
+      const bh = 32 + 58 + 8 + Math.max(...lines.map((l) => l.length)) * 33 + 26;
+      if (draw) sp.stats.forEach((s, i) => { const x = P + i * (bw + g);
+        ctx.fillStyle = C.zebra; ctx.strokeStyle = C.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 12); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = col(s.c); ctx.font = FONT(700, n > 3 ? 44 : 50); ctx.fillText(s.v || '—', x + 20, y + 30);
+        ctx.fillStyle = C.muted; ctx.font = FONT(400, 23); lines[i].forEach((l, j) => ctx.fillText(l, x + 20, y + 32 + 58 + 8 + j * 33)); });
+      y += bh + 28;
+    }
+    // 圖表
+    if (chart) {
+      const lg = sp.legend || []; if (lg.length) { ctx.font = FONT(400, 22); let x = P;
+        for (const it of lg) { const w = 30 + ctx.measureText(it.t).width + 24; if (x + w > W - P) { x = P; y += 36; }
+          if (draw) { ctx.fillStyle = it.c; ctx.strokeStyle = it.c; if (it.line) { ctx.lineWidth = 3; ctx.setLineDash(it.dash ? [7, 4] : []); ctx.beginPath(); ctx.moveTo(x, y + 14); ctx.lineTo(x + 22, y + 14); ctx.stroke(); ctx.setLineDash([]); } else ctx.fillRect(x, y + 5, 18, 18); ctx.fillStyle = C.muted; ctx.fillText(it.t, x + 30, y); }
+          x += w; } y += 46; }
+      const ch = IW * chart.h / chart.w; if (draw) ctx.drawImage(chart.im, P, y, IW, ch); y += ch + 24;
+    }
+    // 表格
+    const T = sp.table;
+    if (T) {
+      let fs = 28, pad = 26, ws;
+      const fit = () => { ws = T.head.map((h, j) => { ctx.font = FONT(700, fs - 2); let m = ctx.measureText(h.t).width; ctx.font = FONT(400, fs); for (const r of T.rows) m = Math.max(m, ctx.measureText(r[j].t).width); return m + pad; }); return d3.sum(ws); };
+      while (fit() > IW && fs > 19) { fs--; pad = Math.max(14, pad - 1); }
+      const tot = d3.sum(ws); ws = ws.map((w) => w * IW / tot);
+      const rh = Math.round(fs * 1.95), hh2 = rh;
+      if (draw) { ctx.fillStyle = C.ink; ctx.beginPath(); ctx.roundRect(P, y, IW, hh2, [10, 10, 0, 0]); ctx.fill(); ctx.font = FONT(700, fs - 2); ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+        let x = P; T.head.forEach((h, j) => { ctx.textAlign = h.l ? 'left' : 'right'; ctx.fillText(h.t, h.l ? x + pad / 2 : x + ws[j] - pad / 2, y + hh2 / 2); x += ws[j]; }); }
+      y += hh2;
+      if (!T.rows.length) { if (draw) { ctx.textAlign = 'left'; ctx.fillStyle = C.muted; ctx.font = FONT(400, 26); ctx.fillText(T.empty || '沒有資料', P + 16, y + 34); } y += 70; }
+      T.rows.forEach((r, i) => { if (draw) { ctx.fillStyle = i % 2 ? C.zebra : '#fff'; ctx.fillRect(P, y, IW, rh); ctx.font = FONT(400, fs); let x = P;
+        r.forEach((c, j) => { const h = T.head[j]; ctx.fillStyle = col(c.c); ctx.textAlign = h.l ? 'left' : 'right'; ctx.fillText(c.t, h.l ? x + pad / 2 : x + ws[j] - pad / 2, y + rh / 2); x += ws[j]; }); }
+        y += rh; });
+      if (draw) { ctx.strokeStyle = C.line; ctx.lineWidth = 2; ctx.strokeRect(P, y - T.rows.length * rh - hh2 - (T.rows.length ? 0 : 70), IW, T.rows.length * rh + hh2 + (T.rows.length ? 0 : 70)); }
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      if (T.more) { if (draw) { ctx.fillStyle = C.muted; ctx.font = FONT(400, 23); ctx.fillText(`另有 ${T.more} ${sp.unit || '筆'}，完整清單請到網站查看`, P, y + 14); } y += 50; }
+      y += 22;
+    }
+    // 說明
+    if (sp.note) { ctx.font = FONT(400, 23); const nl = wrapText(ctx, sp.note, IW); if (draw) { ctx.fillStyle = C.muted; nl.forEach((l, i) => ctx.fillText(l, P, y + i * 35)); } y += nl.length * 35 + 20; }
+    // 頁尾
+    y += 10; if (draw) { ctx.strokeStyle = C.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(P, y); ctx.lineTo(W - P, y); ctx.stroke();
+      ctx.fillStyle = C.ink; ctx.font = FONT(700, 25); ctx.fillText('台股外資／投信 買賣超追蹤', P, y + 22); ctx.textAlign = 'right'; ctx.fillStyle = C.muted; ctx.font = FONT(400, 23); ctx.fillText('設計者　王崇禮', W - P, y + 24); ctx.textAlign = 'left';
+      ctx.fillStyle = C.faint; ctx.font = FONT(400, 21); ctx.fillText(`${location.host}${location.pathname}　資料：證交所、櫃買中心　僅供研究參考，不構成投資建議`.slice(0, 80), P, y + 62); }
+    return y + 110;
+  };
+  const m = document.createElement('canvas').getContext('2d'); m.textBaseline = 'top'; const H = run(m, false);
+  const cv = document.createElement('canvas'); cv.width = W * SC; cv.height = H * SC; const ctx = cv.getContext('2d'); ctx.scale(SC, SC);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.textBaseline = 'top'; run(ctx, true);
+  return new Promise((ok) => cv.toBlob(ok, 'image/png'));
+}
+
+let shareFile = null;
+async function openShare(make) {
+  setBusy(1); $('loader-t').textContent = '圖卡製作中…';
+  try {
+    const sp = make(); const blob = await drawShare(sp);
+    const name = (sp.file || sp.title).replace(/[^\p{L}\p{N}_-]+/gu, '_') + '.png';
+    shareFile = new File([blob], name, { type: 'image/png' });
+    const img = $('sh-img'); if (img.src) URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(blob); img.alt = sp.title + ' 圖卡';
+    $('sh-share').hidden = !(navigator.canShare && navigator.canShare({ files: [shareFile] }));
+    $('share').hidden = false; document.body.style.overflow = 'hidden'; $('sh-close').focus();
+  } catch (e) { console.error(e); alert('圖卡製作失敗，請再試一次'); }
+  finally { $('loader-t').textContent = '資料載入中…'; setBusy(-1); }
+}
+function closeShare() { $('share').hidden = true; if ($('modal').hidden) document.body.style.overflow = ''; }
+$('sh-close').addEventListener('click', closeShare);
+$('share').addEventListener('click', (e) => { if (e.target.id === 'share') closeShare(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('share').hidden) { e.stopImmediatePropagation(); closeShare(); } }, true);
+$('sh-dl').addEventListener('click', () => { if (!shareFile) return; const a = document.createElement('a'); a.href = $('sh-img').src; a.download = shareFile.name; document.body.appendChild(a); a.click(); a.remove(); });
+$('sh-share').addEventListener('click', () => { if (shareFile) navigator.share({ files: [shareFile], title: shareFile.name.replace(/\.png$/, '') }).catch(() => {}); });
+const shareBtn = (onclick, label = '分享圖卡', extra = '') => { const b = el('button', 'share-btn ' + extra); b.type = 'button'; b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'; b.append(label); b.onclick = (e) => { e.stopPropagation(); openShare(onclick); }; return b; };
+const dayLabel = (d) => { const t = parse(d); return `${d3.utcFormat('%Y/%m/%d')(t)}（${WK[t.getUTCDay()]}）`; };
+const rangeLabel = () => { const [f, t] = rangeDates(); return `${fdate(parse(f))}–${fdate(parse(t))}`; };
+const curDay = () => { const [, to] = rangeDates(); return S.day && S.day >= D.days[0] && S.day <= D.days[D.days.length - 1] ? S.day : to; };
+const statFromTile = (id, k, sub, c) => ({ v: $(id).textContent, c: c === undefined ? cellCls($(id)) : c, k, sub });
+// 固定位置的分享按鈕
+$('g-share').replaceChildren(shareBtn(() => {
+  const day = curDay(), mk = S.gmk || ''; const rows = D.sig.filter((r) => r.日期 === day && (!mk || r.市場 === mk));
+  const kc = { good: 'up', watch: 'gold', avoid: 'dn', info: 'muted' };
+  return { kicker: `${dayLabel(day)}　${mk || '上市＋上櫃'}`, title: '今日訊號總覽', sub: $('g-sum').textContent.replace(/\s+/g, ' '), file: `今日訊號總覽_${day}`,
+    table: { head: [{ t: '訊號', l: true }, { t: '類型', l: true }, { t: '檔數' }, { t: '外資買賣最多的個股', l: true }],
+      rows: D.sigStats.order.map((id) => { const st = D.sigStats.signals[id]; const rs = rows.filter((r) => r.訊號 === id).sort((a, b) => Math.abs(num(b.外資張數) || 0) - Math.abs(num(a.外資張數) || 0));
+        return [{ t: st.name }, { t: TAGS[st.kind], c: kc[st.kind] }, { t: String(rs.length) }, { t: rs.slice(0, 3).map((r) => r.名稱).join('、') + (rs.length > 3 ? '…' : '') || '—', c: 'muted' }]; }) },
+    note: '「經驗證」「觀察中」是看多訊號，「避開」是看空訊號，「參考」沒有預測力。訊號依 2024–2026 回測挑選，勝率多在 45–50%，請分散持有多檔。' };
+}, '分享今日總覽'));
+const panelShare = { streaks: () => ({ kicker: `${dayLabel(curDay())}`, title: document.querySelector('#stabs button.on').textContent + '排行', sub: $('s-desc').textContent, table: tableSpec($('b-streak').closest('table'), { skip: [0], max: 25 }), unit: '檔', file: `${document.querySelector('#stabs button.on').textContent}_${curDay()}` }),
+  daily: () => ({ kicker: dayLabel(curDay()), title: '每日排行', sub: $('d-desc').textContent, table: tableSpec($('b-daily').closest('table'), { max: 20 }), file: `每日排行_${curDay()}` }),
+  market: () => ({ kicker: rangeLabel(), title: '大盤走勢與法人每日買賣超', sub: `${S.mk}${S.inst}`, stats: [statFromTile('t-idx', '區間' + $('t-idxname').textContent + '漲跌', $('t-idxrange').textContent), statFromTile('t-flow', '區間' + S.mk + S.inst + '累計買賣超（億元）', '與當日大盤相關係數 ' + $('t-corr').textContent)], svg: $('c-market').querySelector('svg'), legend: legendSpec($('market').querySelector('.legend')), file: `大盤與法人_${S.mk}${S.inst}` }),
+  perf: () => ({ kicker: rangeLabel(), title: '上榜後表現', sub: $('lede').textContent, stats: [statFromTile('t-5', '上榜後 5 日平均超額報酬', '勝率 ' + $('t-5w').textContent), statFromTile('t-20', '上榜後 20 日平均超額報酬', `勝率 ${$('t-20w').textContent}，樣本 ${$('t-20n').textContent} 筆`)], svg: $('c-perf').querySelector('svg'), legend: legendSpec($('perf').querySelector('.legend')), table: tableSpec($('b-perf').closest('table')), note: '超額報酬＝個股報酬 − 同期大盤（上市比加權指數、上櫃比櫃買指數），以上榜日收盤為起點、未扣交易成本。', file: '上榜後表現' }),
+  leaders: () => ({ kicker: rangeLabel(), title: '區間內最常上榜個股', sub: `${S.mk}${S.inst}${S.side}前 ${S.band.replace('-', '–')} 名（${S.basis}排名）`, table: tableSpec($('b-leaders').closest('table'), { max: 25 }), unit: '檔', file: '最常上榜個股' }) };
+for (const [id, f] of Object.entries(panelShare)) $(id).appendChild(shareBtn(f, '分享圖卡', 'abs'));
+$('m-share').replaceChildren(shareBtn(() => { const kv = [...$('m-kv').children].map((d) => ({ k: d.querySelector('.k').textContent, v: d.querySelector('.v').textContent, c: cellCls(d.querySelector('.v')) }));
+  return { kicker: rangeLabel(), title: $('m-title').textContent, sub: [...$('m-meta').children].map((s) => s.textContent).join('　'), stats: kv.slice(0, 3), svg: $('m-chart').querySelector('svg'), legend: legendSpec($('modal').querySelector('.legend')),
+    table: { head: [{ t: '項目', l: true }, { t: '數值' }], rows: kv.slice(3).map((o) => [{ t: o.k }, { t: o.v, c: o.c }]) }, note: '下方柱狀為上榜當天的買賣超張數；均線把沒上榜的日子當作 0 計算。', file: $('m-title').textContent }; }, '分享圖卡', 'light'));
 
 // ---------- 事件 ----------
 let busy = 1; // 開頁時的基本資料
