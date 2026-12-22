@@ -177,9 +177,10 @@ details.defs { font-size:14px; color:var(--muted); } details.defs summary { curs
     </nav>
   </div></header>
   <div class="toolbar"><div class="toolbar-in">
-    <div class="tb-group"><span class="tb-label">資料區間</span>
-      <div class="seg" id="presets"><button data-p="1m">1 個月</button><button data-p="3m">3 個月</button><button data-p="6m">半年</button><button data-p="1y">1 年</button><button data-p="ytd">今年</button><button data-p="all">全部</button></div>
-      <input type="date" id="from" aria-label="起始日"><span class="tb-label">至</span><input type="date" id="to" aria-label="結束日">
+    <div class="tb-group"><span class="tb-label" id="range-label">資料區間</span>
+      <div class="seg" id="presets"><button data-p="1w">1 週</button><button data-p="1m">1 個月</button><button data-p="3m">3 個月</button><button data-p="6m">半年</button><button data-p="1y">1 年</button><button data-p="ytd">今年</button><button data-p="custom">自定</button></div>
+      <span class="tb-group" id="custom-range" hidden><input type="date" id="from" aria-label="起始日"><span class="tb-label">至</span><input type="date" id="to" aria-label="結束日"></span>
+      <span class="tb-label" id="range-text"></span>
     </div>
     <div class="tb-group" id="flt">
       <select id="f-mk" aria-label="市場"><option value="上市">上市</option><option value="上櫃">上櫃</option></select>
@@ -329,7 +330,8 @@ function rangeDates() {
   if (S.preset && S.preset !== 'custom') {
     to = last; const d = parse(last);
     const back = { '1m': 1, '3m': 3, '6m': 6, '1y': 12 }[S.preset];
-    if (back) { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() - back); from = d3.utcFormat('%Y-%m-%d')(x); }
+    if (S.preset === '1w') { const x = new Date(d); x.setUTCDate(x.getUTCDate() - 7); from = d3.utcFormat('%Y-%m-%d')(x); }
+    else if (back) { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() - back); from = d3.utcFormat('%Y-%m-%d')(x); }
     else if (S.preset === 'ytd') from = last.slice(0, 4) + '-01-01';
     else from = first;
   }
@@ -421,6 +423,9 @@ function render() {
   const all = rows();
   const day = S.day && S.day >= D.days[0] && S.day <= D.days[D.days.length - 1] ? S.day : to;
   document.querySelectorAll('#presets button').forEach((b) => b.classList.toggle('on', b.dataset.p === S.preset));
+  $('custom-range').hidden = S.preset !== 'custom';
+  $('range-label').textContent = tab === 'sig' ? '「近期實際」的統計期間' : '資料區間';
+  $('range-text').textContent = S.preset === 'custom' ? '' : `${fdate(parse(from))}–${fdate(parse(to))}`;
   $('from').value = from; $('to').value = to; $('from').min = $('to').min = D.days[0]; $('from').max = $('to').max = D.days[D.days.length - 1];
   for (const [id, k] of [['f-mk', 'mk'], ['f-inst', 'inst'], ['f-side', 'side'], ['f-basis', 'basis'], ['f-band', 'band']]) $(id).value = S[k];
   document.querySelectorAll('#stabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === S.st));
@@ -538,6 +543,7 @@ function drawStreaks(all, MB, day) {
 // ---------- 每日訊號清單 ----------
 const TAGS = { good: '經驗證', watch: '觀察中', avoid: '避開', info: '參考' };
 const WK = ['日', '一', '二', '三', '四', '五', '六'];
+const rangeName = () => ({ '1w': '近 1 週', '1m': '近 1 個月', '3m': '近 3 個月', '6m': '近半年', '1y': '近 1 年', ytd: '今年', all: '全部期間' }[S.preset] || '自定期間');
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 function drawSignals(day, from, to) {
   const list = $('g-list'), board = $('g-board'); list.replaceChildren(); board.replaceChildren();
@@ -550,7 +556,7 @@ function drawSignals(day, from, to) {
   const inRange = D.sig.filter((r) => r.日期 >= from && r.日期 <= to && mkOk(r));
   const good = new Set(today.filter((r) => ['good', 'watch'].includes(D.sigStats.signals[r.訊號].kind)).map((r) => r.代號)).size;
   $('g-sum').textContent = `星期${WK[dt.getUTCDay()]} 收盤後　看多訊號 ${good} 檔`;
-  $('g-desc').textContent = `「近期實際」統計 ${fdate(parse(from))}–${fdate(parse(to))} 出現過的訊號（可在上方調整資料區間）。點個股看走勢與詳細資訊。`;
+  $('g-desc').textContent = `卡片三個數字：「2024–25 回測」「2026 驗證」是固定的歷史統計；「近期實際」是 ${fdate(parse(from))}–${fdate(parse(to))}（上方統計期間）內這個訊號實際的平均表現，期間太短還沒有 20 日結果時改用 5 日。下方個股清單是所選日期當天符合的股票。`;
   const i = D.dpos.get(day);
   for (const id of D.sigStats.order) {
     const st = D.sigStats.signals[id]; const rows = today.filter((r) => r.訊號 === id);
@@ -562,14 +568,16 @@ function drawSignals(day, from, to) {
     const h = el('div', 'sig-head'); const cnt = el('span', 'cnt'); cnt.append(el('b', '', rows.length), document.createTextNode(' 檔'));
     h.append(el('span', 'tag ' + st.kind, TAGS[st.kind]), el('h3', '', st.name), cnt);
     const tr20 = st.train['20'] || {}, te20 = st.test['20'] || {};
-    const rr = inRange.filter((r) => r.訊號 === id).map((r) => num(r['T20超額%'])).filter((v) => v !== null);
+    const occ = inRange.filter((r) => r.訊號 === id);
+    let H = 20, rr = occ.map((r) => num(r['T20超額%'])).filter((v) => v !== null);
+    if (!rr.length) { H = 5; rr = occ.map((r) => num(r['T5超額%'])).filter((v) => v !== null); }
     const live = rr.length ? d3.mean(rr) : null;
     const stats = el('div', 'sig-stats');
     const stat = (v, k, sub) => { const d = el('div'); const sv = el('span', 'sv ' + cls(v), v === null || v === undefined ? '—' : pct(v)); d.append(sv, el('span', 'sk', k)); if (sub) d.append(el('span', 'sk', sub)); return d; };
     stats.append(stat(tr20.exc, '2024–25 回測', `勝率 ${tr20.win ?? '—'}%`), stat(te20.exc, '2026 驗證', `勝率 ${te20.win ?? '—'}%`),
-      stat(live, '近期實際', rr.length ? `${fN(rr.length)} 次` : '區間內沒有'));
+      stat(live, `近期實際（${H} 日）`, rr.length ? `${rangeName()}・${fN(rr.length)} 次` : occ.length ? `${occ.length} 次，還沒有結果` : '期間內沒有出現'));
     const cap = el('p', 'sk', ''); cap.style.margin = '-4px 0 0'; cap.style.fontSize = '12px'; cap.style.color = 'var(--muted)';
-    cap.textContent = '數字為持有 20 個交易日、比對照組多賺的平均' + (id === 'f34' ? `；持有 5 日：${pct(st.train['5'].exc)}／${pct(st.test['5'].exc)}` : '');
+    cap.textContent = '比對照組多賺的平均；回測與驗證為持有 20 個交易日' + (id === 'f34' ? `；持有 5 日：${pct(st.train['5'].exc)}／${pct(st.test['5'].exc)}` : '');
     const det = el('details'); det.append(el('summary', '', '這是什麼？怎麼用？'), el('p', '', st.desc + `　建議觀察期：${st.hold}。`));
     const wrap = el('div', 'tw'); const tb = el('table', 'click');
     tb.innerHTML = '<thead><tr><th class="l">代號</th><th class="l">名稱</th><th class="l">市場</th><th>外資(張)</th><th>投信(張)</th><th>外資連續</th><th>收盤</th><th>之後5日</th><th>之後20日</th></tr></thead>';
@@ -635,7 +643,10 @@ function update() {
   setBusy(1);
   Promise.all(ys.map(loadYear)).then(() => { setBusy(-1); render(); }).catch((e) => { console.error(e); $('loader-t').textContent = '資料載入失敗，請重新整理頁面'; });
 }
-document.querySelectorAll('#presets button').forEach((b) => b.addEventListener('click', () => { S.preset = b.dataset.p; delete S.from; delete S.to; delete S.day; update(); }));
+document.querySelectorAll('#presets button').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.p === 'custom') { const [f, t] = rangeDates(); S.preset = 'custom'; S.from = f; S.to = t; }
+  else { S.preset = b.dataset.p; delete S.from; delete S.to; }
+  delete S.day; update(); }));
 for (const id of ['from', 'to']) $(id).addEventListener('change', (e) => { const el = e.target; if (!el.value || !el.validity.valid) return; S.preset = 'custom'; const [f, t] = rangeDates(); S.from = id === 'from' ? el.value : f; S.to = id === 'to' ? el.value : t; delete S.day; update(); });
 for (const [id, k] of [['f-mk', 'mk'], ['f-inst', 'inst'], ['f-side', 'side'], ['f-basis', 'basis'], ['f-band', 'band']]) $(id).addEventListener('change', (e) => { S[k] = e.target.value; update(); });
 document.querySelectorAll('#stabs button').forEach((b) => b.addEventListener('click', () => { S.st = b.dataset.t; update(); }));
