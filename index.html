@@ -156,7 +156,13 @@ details.defs { font-size:14px; color:var(--muted); } details.defs summary { curs
   .board { grid-template-columns:1fr; padding:18px; gap:16px; }
   .board-list { grid-template-columns:1fr 1fr; gap:8px; }
   .pill .n { font-size:22px; }
-  .sticky { position:static; }
+  .sticky { display:contents; }
+  .toolbar { position:sticky; top:0; z-index:10; box-shadow:0 2px 6px rgba(20,33,61,.08); }
+  .toolbar-in { padding-top:8px; padding-bottom:8px; gap:6px 12px; }
+  .toolbar .tb-group:first-child { flex-wrap:nowrap; overflow-x:auto; width:100%; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .toolbar .tb-group:first-child::-webkit-scrollbar { display:none; }
+  .toolbar .tb-group:first-child > * { flex:none; }
+  .seg button { padding:6px 9px; white-space:nowrap; }
   .top-in { padding:14px 16px 0; } .toolbar-in, .main { padding-left:14px; padding-right:14px; }
   .board-date { border-right:0; border-bottom:1px solid var(--line); padding:0 0 16px; }
   .board-date .d { font-size:36px; }
